@@ -10,7 +10,7 @@ import { prLine, type PrStatus } from "./work";
 /**
  * The scout: a cheap model that reads the other sessions for you. It runs outside the hub so the hub's CLAUDE.md, the
  * carriot hooks (project settings) and MCP servers never load: it is not tracked as a session, and it can only read.
- * Reins uses it in one-off runs (needs-you lines, briefings, answers, write-ups) and interactively, in a popup
+ * Reins uses it in one-off runs (needs-you lines, briefings, write-ups) and interactively, in a popup
  * you can hide and bring back with its conversation intact.
  */
 
@@ -57,21 +57,19 @@ function base(): string[] {
 }
 
 /**
- * One headless scout run; resolves to its answer, or null when it failed or timed out. With `tools: false` the model
- * only sees the prompt (and a short system prompt), which is faster and cheaper for summaries of data we hand it.
+ * One headless scout run; resolves to its answer, or null when it failed or timed out. The model only sees the prompt
+ * (and a short system prompt), no tools, which is fast and cheap for summaries of data we hand it.
  */
-export async function run(prompt: string, opts: { tools: boolean; system?: string; timeoutMs?: number }): Promise<string | null> {
-  const args = opts.tools
-    ? [...base(), "-p", "--no-session-persistence"]
-    : [
-        "claude", "--model", MODEL, "--setting-sources", "user", "--strict-mcp-config", "--tools", "",
-        "--system-prompt", opts.system ?? "You summarize the state of coding agent sessions for their user. Be brief and concrete.",
-        "-p", "--no-session-persistence",
-      ];
+export async function run(prompt: string, opts: { system?: string; timeoutMs?: number } = {}): Promise<string | null> {
+  const args = [
+    "claude", "--model", MODEL, "--setting-sources", "user", "--strict-mcp-config", "--tools", "",
+    "--system-prompt", opts.system ?? "You summarize the state of coding agent sessions for their user. Be brief and concrete.",
+    "-p", "--no-session-persistence",
+  ];
   mkdirSync(DIR, { recursive: true });
   try {
     const p = Bun.spawn(args, { cwd: DIR, stdin: new TextEncoder().encode(prompt), stdout: "pipe", stderr: "ignore" });
-    const timer = setTimeout(() => p.kill(), opts.timeoutMs ?? (opts.tools ? 180_000 : 60_000));
+    const timer = setTimeout(() => p.kill(), opts.timeoutMs ?? 60_000);
     const [text, code] = await Promise.all([new Response(p.stdout).text(), p.exited]);
     clearTimeout(timer);
     return code === 0 && text.trim() ? text.trim() : null;
@@ -116,7 +114,7 @@ export async function need(s: SessionRow): Promise<string | null> {
   const prompt = `${facts(s, 3000)}${screen ? `\n\nIts terminal right now:\n${clip(screen, 3000)}` : ""}
 
 In one line of at most 12 words, say what this session needs from its user right now (a decision, an approval, a review, a reply, or nothing: just done). Start with a verb, no preamble, no quotes.`;
-  const line = (await run(prompt, { tools: false }))?.split("\n")[0]?.trim();
+  const line = (await run(prompt))?.split("\n")[0]?.trim();
   if (!line) return null;
   db.putNote(s.id, "need", needKey(s), line);
   return line;
@@ -133,8 +131,6 @@ function touched(since: number): SessionRow[] {
 export interface Report {
   title: string;
   text: string;
-  /** Sessions the report points to, for reins to select. */
-  ids?: string[];
 }
 
 function saveReport(r: Report) {
@@ -154,7 +150,7 @@ export function lastReport(): (Report & { at: number }) | null {
 
 const hhmm = (ts: number) => new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
-/** Local calendar day of `ts` as YYYY-MM-DD; the daily brief is made once per day. */
+/** Local calendar day of `ts` as YYYY-MM-DD. */
 export const dayKey = (ts: number) => {
   const d = new Date(ts);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -170,7 +166,7 @@ export function when(ts: number, now = Date.now()): string {
 const OPEN_LIMIT = 15;
 
 /**
- * The daily brief: what happened since you last had reins open (`since`, which spans a night, a weekend or time off),
+ * The brief: what happened since you last had reins open (`since`, which spans a night, a weekend or time off),
  * plus what is still open, so work you left waiting on you comes back even if nothing touched it meanwhile.
  */
 export async function brief(since: number): Promise<Report | null> {
@@ -178,8 +174,8 @@ export async function brief(since: number): Promise<Report | null> {
   const list = touched(since);
   const seen = new Set(list.map((s) => s.id));
   const idle = core.sorted().filter((s) => !seen.has(s.id));
-  const title = `Daily brief · ${new Date(now).toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" })} · since ${when(since, now)}`;
-  if (!list.length && !idle.length) return done({ title, text: "Nothing changed, and nothing is open." }, now);
+  const title = `Brief · ${new Date(now).toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" })} · since ${when(since, now)}`;
+  if (!list.length && !idle.length) return saveReport({ title, text: "Nothing changed, and nothing is open." });
   const open = idle.slice(0, OPEN_LIMIT);
   const prompt = `The user is starting their day and last had reins open at ${new Date(since).toISOString()}. Help them remember what they left.
 
@@ -196,15 +192,10 @@ Write the brief in markdown, no preamble, skipping empty groups:
 - **Since you left**: what finished, and PR changes (CI, reviews, merges).
 - **Still open**: unfinished work worth picking back up, one line each; fold a long tail into a count.
 At most 10 bullets in all. Name sessions as they are named above.`;
-  const text = await run(prompt, { tools: false, timeoutMs: 120_000 });
-  return text ? done({ title, text }, now) : null;
+  const text = await run(prompt, { timeoutMs: 120_000 });
+  return text ? saveReport({ title, text }) : null;
 }
 
-/** Saves a brief and marks today's as made, so reins does not open another on the next visit. */
-function done(r: Report, now: number) {
-  db.putSetting("brief_day", dayKey(now));
-  return saveReport(r);
-}
 
 /** Standup-style write-up of the last `hours` of work, in the user's project update style. */
 export async function writeup(hours = 24): Promise<Report | null> {
@@ -222,37 +213,8 @@ Write a status update of this work for the user's team and managers:
 - No ticket IDs and no session names. Link PRs as markdown links when there is one.
 - Leave out sessions that only reviewed or chatted with nothing to show.
 Markdown only, no preamble.`;
-  const text = await run(prompt, { tools: false, timeoutMs: 120_000 });
+  const text = await run(prompt, { timeoutMs: 120_000 });
   return text ? saveReport({ title, text }) : null;
-}
-
-/** Answer notes hold `{ q, a }`. */
-export function lastAnswer(sessionId: string): { q: string; a: string; at: number } | null {
-  const n = db.getNote(sessionId, "answer");
-  if (!n) return null;
-  try {
-    return { ...(JSON.parse(n.body) as { q: string; a: string }), at: n.created_at };
-  } catch {
-    return null;
-  }
-}
-
-const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
-
-/**
- * Answers a question with the scout's read-only tools: about one session (saved as its "answer" note), or, with
- * `s` null, across every session (saved as a report, with the sessions it names).
- */
-export async function answer(question: string, s: SessionRow | null): Promise<string | null> {
-  const prompt = s ? `About ${core.displayName(s)} (${s.id}): ${question}` : `About all sessions: ${question}`;
-  const a = await run(prompt, { tools: true });
-  if (!a) return null;
-  if (s) db.putNote(s.id, "answer", null, JSON.stringify({ q: question, a }));
-  else {
-    const ids = [...new Set(a.match(UUID) ?? [])].filter((id) => db.getSession(id));
-    saveReport({ title: `Scout · ${question}`, text: a, ids });
-  }
-  return a;
 }
 
 // --- the interactive scout -----------------------------------------------------------------------------------------

@@ -91,8 +91,7 @@ ${c.bold}REINS${c.reset}  ${c.dim}carriot reins${c.reset}
   x                 close the selected session and its pane (y to confirm)
   o                 open in the web dashboard    q     quit
   ?                 send a question to the scout about the selected session (opens its popup); tab switches to all sessions
-  5                 scout tab: what a waiting session needs from you
-  b                 report panel: daily brief (waiting on you, changes since your last visit), write-up, cross-session answers
+  b                 report panel: brief on request (waiting on you, changes since your last visit), write-up
   w                 write-up of the last 24h for your team (copied to the clipboard; also carriot writeup)
   S                 scout popup for follow-up questions (prefix S or prefix d hides it); c ends it (or prefix X / /exit inside it)
 
@@ -467,7 +466,7 @@ async function main() {
         const pane = process.env.TMUX_PANE;
         const from = pane ? db.liveSessions().find((s) => s.pane === pane) : undefined;
         if (from) db.putSetting("reins_focus", JSON.stringify({ id: from.id, at: Date.now() }));
-        // Reins briefs you on what changed when you come back after a while.
+        // The brief (b in reins) starts from when you last left reins.
         db.putSetting(tmux.toggleReins(`${self()} reins`) === "in" ? "reins_entered" : "reins_left", String(Date.now()));
         return;
       }

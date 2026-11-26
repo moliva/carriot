@@ -12,7 +12,7 @@ Agent hooks call `bin/carriot hook <agent>`. An adapter (`src/adapters/<agent>.t
 - **`carriot reins`**: full-screen view of every session, in its own tmux session (`carriot-reins`, apart from the sessions agents live in; `prefix T` / cmd+shift+a toggles in, with the session you pressed it from already selected, and back out; it keeps running in between): live session list, plan / PR preview / terminal tabs, jump and reply.
   - **Scout**: a cheap model (`CARRIOT_SCOUT_MODEL`, default `deepseek/deepseek-v4.1-flash`) that reads the other sessions for you, read-only.
     - Every session that waits on you gets a one-line *needs from you* ("Approve splitting the ticket…") in its row and overview, written when it enters that state.
-    - The first time you open reins each day (or return after 15 minutes or more, `CARRIOT_BRIEF_AFTER_MINUTES`) it opens a daily brief in the report panel: what is waiting on you, what changed since you last had reins open (so after a night, a weekend or time off it covers everything since), and what is still open even if nothing touched it meanwhile. `b` shows or hides the panel (with nothing in it yet, it briefs since your last visit), esc closes it.
+    - `b` in reins briefs you in the report panel (nothing opens it on its own): what is waiting on you, what changed since you last had reins open (so after a night, a weekend or time off it covers everything since), and what is still open even if nothing touched it meanwhile. `b` again hides the panel, esc closes it.
     - `?` sends a question to the scout about the selected session and shows it in a popup: a running scout gets the question submitted, otherwise it starts with the question as its first prompt. Tab in the question box asks about all sessions instead.
     - `w` writes up the last 24 hours for your team (TL;DR, then done / in progress / blocked, no ticket IDs) and copies it to the clipboard; `carriot writeup [--hours N]` prints it.
     - `prefix S` / cmd+shift+s shows the scout in a popup from anywhere, starting it if it is not running. Pressed again inside the popup (or `prefix d`), it hides the popup; the scout keeps running in its own tmux session (`carriot-scout`), so the next `prefix S` brings back the same conversation. `carriot scout` does the same.
@@ -56,7 +56,7 @@ Each session row shows a state dot (🔴 needs you, 🟡 your turn, 🟢 working
 
 | Key | On a session | On Reins | On Start / Review |
 |---|---|---|---|
-| enter | jump to it: unparks it, attaches a background session, resumes an ended one, and brings the terminal forward | switch to the reins session (started if needed), with its daily brief as with `prefix T` | start a new agent in the hub and bring it forward (every start runs a prompt: Review, Investigate, Start for a ticket, and Start named with the typed text) |
+| enter | jump to it: unparks it, attaches a background session, resumes an ended one, and brings the terminal forward | switch to the reins session (started if needed), as with `prefix T` | start a new agent in the hub and bring it forward (every start runs a prompt: Review, Investigate, Start for a ticket, and Start named with the typed text) |
 | ⌘ | open its PR on GitHub | | |
 | ⌥ | open its Linear ticket | | |
 | ⌃ | open it in the dashboard app (`carriot://focus/<id>`, needs Carriot.app) | open the dashboard app | |
@@ -224,7 +224,6 @@ Optional: `brew install glow git-delta` for nicer plan and diff rendering in the
 | `CARRIOT_SCOUT_SESSION` | `carriot-scout` | tmux session the scout runs in |
 | `CARRIOT_STANDING_SESSION` | `carriot-standing` | tmux session for standing sessions |
 | `CARRIOT_STANDING_CONFIG` | `~/.config/carriot/standing.json` | where standing sessions are defined |
-| `CARRIOT_BRIEF_AFTER_MINUTES` | `15` | time away from reins after which coming back opens a brief (the first visit of a day always does) |
 
 Hook failures are appended to `errors.log` next to the database and never affect the agent.
 

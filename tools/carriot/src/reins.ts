@@ -23,10 +23,10 @@ const A = {
   noUnderline: `${ESC}24m`,
 };
 
-type Tab = "overview" | "plan" | "pr" | "screen" | "scout";
+type Tab = "overview" | "plan" | "pr" | "screen";
 const WHERE: Record<string, string> = { parked: "⏸ parked", background: "◌ bg", attached: "◉ bg" };
-const TABS: Tab[] = ["overview", "plan", "pr", "screen", "scout"];
-const TAB_NAME: Record<Tab, string> = { overview: "overview", plan: "plan", pr: "PR preview", screen: "terminal", scout: "scout" };
+const TABS: Tab[] = ["overview", "plan", "pr", "screen"];
+const TAB_NAME: Record<Tab, string> = { overview: "overview", plan: "plan", pr: "PR preview", screen: "terminal" };
 
 const kind = (s: SessionRow) =>
   needsYou(s) ? "blocked" : s.state === "waiting" ? "waiting" : s.mode === "plan" ? "planning" : "working";
@@ -166,9 +166,9 @@ let confirmClose: string | null = null;
 let confirmResumeLost = false;
 /** Question being typed for the scout: about the selected session, or about all of them. */
 let asking: { text: string; all: boolean } | null = null;
-/** The report panel (briefing, write-up, cross-session answer) covers the detail pane while open. */
+/** The report panel (briefing, write-up) covers the detail pane while open. */
 let reportOpen = false;
-/** Scout runs in flight: "need:<id>", "answer:<id>", and "report" for the one report at a time. */
+/** Scout runs in flight: "need:<id>", and "report" for the one report at a time. */
 const pending = new Set<string>();
 /** Needs-you lines that came back empty, by session and state; not retried until the state changes. */
 const needFailed = new Set<string>();
@@ -291,7 +291,6 @@ function available(s: SessionRow, t: Tab): boolean {
   if (t === "plan") return !!db.latestArtifact(s.id, "plan");
   if (t === "pr") return !!db.latestArtifact(s.id, "pr");
   if (t === "screen") return !ended(s) && (!!s.pane || !!s.bg);
-  if (t === "scout") return true;
   return true;
 }
 
@@ -349,27 +348,8 @@ function copy(text: string): boolean {
   return Bun.spawnSync(["pbcopy"], { stdin: new TextEncoder().encode(text) }).exitCode === 0;
 }
 
-const AWAY_MS = Number(process.env.CARRIOT_BRIEF_AFTER_MINUTES ?? 15) * 60_000;
-let returnHandledAt = Date.now() - 10_000;
-
-/** When reins was last left: where the daily brief starts, even when that was before a weekend or time off. */
+/** When reins was last left: where the brief starts, even when that was before a weekend or time off. */
 const lastVisit = () => Number(db.getSetting("reins_left") ?? 0) || Date.now() - DAY;
-const briefMade = (ts: number) => db.getSetting("brief_day") === scout.dayKey(ts);
-
-/** The first visit of each day, or one after a while away, opens a brief of what changed and what is still open. */
-function takeReturn() {
-  const entered = Number(db.getSetting("reins_entered") ?? 0);
-  if (entered <= returnHandledAt) return;
-  returnHandledAt = entered;
-  const left = Number(db.getSetting("reins_left") ?? 0);
-  if (!left || pending.has("report")) return;
-  if (!briefMade(entered) || entered - left >= AWAY_MS) startReport(scout.brief(left));
-}
-
-/** Reins started fresh (no toggle, e.g. after a reboot): still brief once on the first start of the day. */
-function briefOnStart() {
-  if (!briefMade(Date.now()) && !pending.has("report")) startReport(scout.brief(lastVisit()));
-}
 
 /** Last focus request handled; requests come from the toggle, through the database. */
 let focusHandledAt = 0;
@@ -407,7 +387,6 @@ function refresh(force = false) {
   endedRows = showWeekOfEnded ? db.endedSessions(7 * DAY) : core.lostSessions().reverse();
   if (!selected()) selectedId = sessions[0]?.id ?? null;
   takeFocusRequest();
-  takeReturn();
   scoutNeeds();
   ensureSelection();
   const s = selected();
@@ -486,21 +465,6 @@ function content(s: SessionRow, width: number): string[] {
     if (s.state !== "waiting" && s.detail) lines.push(`${A.grey}NOW${A.reset}`, ...wrap(s.detail, width), "");
     if (s.last_message) lines.push(`${A.grey}LAST REPLY${A.reset}`, ...markdown(`msg:${s.id}:${s.updated_at}`, s.last_message, width));
     return lines.length ? lines : [`${A.grey}Nothing captured yet.${A.reset}`];
-  }
-  if (tab === "scout") {
-    const lines: string[] = [];
-    const need = needLine(s);
-    if (need) lines.push(`${A.grey}NEEDS FROM YOU${A.reset}`, ...wrap(need, width).map((l) => `${A.bold}${l}${A.reset}`), "");
-    if (pending.has(`answer:${s.id}`)) lines.push(`${A.amber}scouting…${A.reset}`, "");
-    const a = scout.lastAnswer(s.id);
-    if (a)
-      lines.push(
-        `${A.grey}ASKED ${core.ago(a.at).toUpperCase()} AGO${A.reset}`,
-        ...wrap(`› ${a.q}`, width).map((l) => `${A.bold}${l}${A.reset}`),
-        "",
-        ...markdown(`answer:${s.id}:${a.at}`, a.a, width),
-      );
-    return lines.length ? lines : [`${A.grey}? asks the scout about this session; tab in the question box asks about all sessions.${A.reset}`];
   }
   if (tab === "plan") {
     const a = db.latestArtifact(s.id, "plan");
@@ -627,7 +591,7 @@ function footer(width: number): string {
   }
   if (flash && flash.until > Date.now()) return fit(` ${A.bold}${flash.text}${A.reset}`, width);
   const keys = [
-    ["j/k ^n/^p", "move"], ["/", "find"], ["s", "sort"], ["v", "group"], ["f", "kind"], ["enter", "open"], ["n", "next waiting"], ["1-5", "tabs"], ["J/K ^d/^u", "scroll"],
+    ["j/k ^n/^p", "move"], ["/", "find"], ["s", "sort"], ["v", "group"], ["f", "kind"], ["enter", "open"], ["n", "next waiting"], ["1-4", "tabs"], ["J/K ^d/^u", "scroll"],
     ["r", "reply"], ["p", "park"], ["t", "retag"], ["a", "new"], ["x", "close"], ["?", "ask"], ["b", "report"], ["w", "write-up"], ["S", "scout"], ["R", "resume lost"], ["o", "web"], ["q", "quit"],
   ];
   return fit(` ${keys.map(([k, v]) => `${A.bold}${k}${A.reset} ${A.grey}${v}${A.reset}`).join("  ")}`, width);
@@ -890,7 +854,7 @@ function onKey(key: string) {
       return say("Opening the web dashboard…");
     }
   }
-  if (/^[1-5]$/.test(key)) {
+  if (/^[1-4]$/.test(key)) {
     const s = selected();
     const t = TABS[Number(key) - 1];
     if (s && available(s, t)) {
@@ -956,7 +920,6 @@ export function reins() {
     process.exit(1);
   });
   refresh(true);
-  briefOnStart();
   draw();
   let polling = false;
   const pollBackground = async () => {
