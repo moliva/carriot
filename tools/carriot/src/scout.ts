@@ -10,7 +10,8 @@ import { prLine, type PrStatus } from "./work";
 /**
  * The scout: a cheap model that reads the other sessions for you. It runs outside the hub so the hub's CLAUDE.md, the
  * carriot hooks (project settings) and MCP servers never load: it is not tracked as a session, and it can only read.
- * Reins uses it in one-off runs (needs-you lines, briefings, answers, write-ups) and as an interactive pane.
+ * Reins uses it in one-off runs (needs-you lines, briefings, answers, write-ups) and interactively, in a popup
+ * you can hide and bring back with its conversation intact.
  */
 
 const PROMPT = join(import.meta.dir, "../scout/PROMPT.md");
@@ -254,47 +255,56 @@ export async function answer(question: string, s: SessionRow | null): Promise<st
   return a;
 }
 
-// --- the interactive pane ------------------------------------------------------------------------------------------
+// --- the interactive scout -----------------------------------------------------------------------------------------
+
+/** Size of the scout popup, as tmux takes it (a percentage of the terminal or a number of cells). */
+const SIZE = { width: process.env.CARRIOT_SCOUT_WIDTH ?? "80%", height: process.env.CARRIOT_SCOUT_HEIGHT ?? "80%" };
+
+/** Starts the scout in its own tmux session, with `first` as its first prompt when given. */
+function start(first?: string): string | null {
+  const command = [...base(), ...(first ? [first] : [])].map(quote).join(" ");
+  return tmux.startScout({ cwd: DIR, command });
+}
+
+const show = (from: string | undefined, message: string) =>
+  tmux.showScout(from, SIZE) ? message : "Could not open the scout popup.";
 
 /**
- * Focuses the scout pane beside `pane` (reins), starting it the first time. Once it runs, the question is pre-filled
- * with the selected session; a fresh scout is still starting up and would drop the keys.
+ * Shows the scout in a popup over the client looking at `from`, starting it the first time. Once it runs, the
+ * question is pre-filled with session `s`; a fresh scout is still starting up and would drop the keys.
  */
-export function openPane(pane: string, s: SessionRow | null): string {
-  const existing = tmux.scoutPane(pane);
+export function open(from: string | undefined, s: SessionRow | null): string {
+  const existing = tmux.scoutPane();
   if (existing) {
-    tmux.focusPane(existing, s ? `About ${core.displayName(s)} (${s.id}): ` : undefined);
-    return "";
+    if (s) tmux.typeText(existing, `About ${core.displayName(s)} (${s.id}): `);
+    return show(from, "");
   }
-  const command = base().map(quote).join(" ");
-  const started = tmux.splitScout(pane, { cwd: DIR, command, size: process.env.CARRIOT_SCOUT_WIDTH ?? "40%" });
-  return started
-    ? "Scout starting (first time: accept the folder trust prompt); S again pre-fills the selected session."
-    : "Could not start the scout.";
+  if (!start()) return "Could not start the scout.";
+  return show(from, "Scout starting (first time: accept the folder trust prompt).");
 }
 
-/** Closes the scout pane beside `pane` (reins); the conversation is not kept. */
-export function closePane(pane: string): string {
-  const existing = tmux.scoutPane(pane);
-  if (!existing) return "The scout pane is not open.";
-  return tmux.killPane(existing) ? "Scout pane closed." : "Could not close the scout pane.";
+/** Hides the scout popup; the scout keeps running, with its conversation, for the next time. */
+export function hide(): string {
+  return tmux.hideScout() ? "" : "The scout is not showing.";
+}
+
+/** Ends the scout and its conversation; the next one starts fresh. */
+export function close(): string {
+  if (!tmux.scoutPane()) return "The scout is not running.";
+  return tmux.killScout() ? "Scout closed." : "Could not close the scout.";
 }
 
 /**
- * Sends a question to the scout pane beside `pane` (reins) and focuses it. Open, the question is submitted there; not
- * open, the pane starts with the question as its first prompt, since keys typed into a scout that is still booting
- * would be dropped.
+ * Sends a question to the scout and shows it. Running, the question is submitted there; not running, the scout starts
+ * with the question as its first prompt, since keys typed into a scout that is still booting would be dropped.
  */
-export function ask(pane: string, question: string, s: SessionRow | null): string {
+export function ask(from: string | undefined, question: string, s: SessionRow | null): string {
   const text = s ? `About ${core.displayName(s)} (${s.id}): ${question}` : `About all sessions: ${question}`;
-  const existing = tmux.scoutPane(pane);
+  const existing = tmux.scoutPane();
   if (existing) {
-    if (!tmux.focusPane(existing)) return "Could not reach the scout pane.";
-    return tmux.sendText(existing, text) ? "Sent to the scout." : "Could not send to the scout.";
+    if (!tmux.sendText(existing, text)) return "Could not send to the scout.";
+    return show(from, "Sent to the scout.");
   }
-  const command = [...base().map(quote), quote(text)].join(" ");
-  const started = tmux.splitScout(pane, { cwd: DIR, command, size: process.env.CARRIOT_SCOUT_WIDTH ?? "40%" });
-  if (!started) return "Could not start the scout.";
-  tmux.focusPane(started);
-  return "Scout starting with your question.";
+  if (!start(text)) return "Could not start the scout.";
+  return show(from, "Scout starting with your question.");
 }

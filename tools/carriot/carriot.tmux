@@ -41,5 +41,6 @@ bind O run-shell "TMUX_PANE=#{pane_id} ~/carriot/bin/carriot open"
 bind Q run-shell "TMUX_PANE=#{pane_id} ~/carriot/bin/carriot standing review-queue"
 bind W run-shell "TMUX_PANE=#{pane_id} ~/carriot/bin/carriot standing monitor-overview"
 
-# prefix S: the scout pane from anywhere (starts reins if needed); pressed from the scout itself it goes back.
+# prefix S: the scout in a popup from anywhere (started if needed); pressed inside the popup it hides it and the
+# scout keeps running in the carriot-scout tmux session, conversation and all.
 bind S run-shell "TMUX_PANE=#{pane_id} ~/carriot/bin/carriot scout"

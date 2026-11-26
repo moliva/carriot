@@ -13,10 +13,10 @@ Agent hooks call `bin/carriot hook <agent>`. An adapter (`src/adapters/<agent>.t
   - **Scout**: a cheap model (`CARRIOT_SCOUT_MODEL`, default `deepseek/deepseek-v4.1-flash`) that reads the other sessions for you, read-only.
     - Every session that waits on you gets a one-line *needs from you* ("Approve splitting the ticket…") in its row and overview, written when it enters that state.
     - The first time you open reins each day (or return after 15 minutes or more, `CARRIOT_BRIEF_AFTER_MINUTES`) it opens a daily brief in the report panel: what is waiting on you, what changed since you last had reins open (so after a night, a weekend or time off it covers everything since), and what is still open even if nothing touched it meanwhile. `b` shows or hides the panel (with nothing in it yet, it briefs since your last visit), esc closes it.
-    - `?` sends a question to the scout pane about the selected session: the pane opens and takes focus if it is not already there, otherwise the question is submitted in it and the pane takes focus. Tab in the question box asks about all sessions instead.
+    - `?` sends a question to the scout about the selected session and shows it in a popup: a running scout gets the question submitted, otherwise it starts with the question as its first prompt. Tab in the question box asks about all sessions instead.
     - `w` writes up the last 24 hours for your team (TL;DR, then done / in progress / blocked, no ticket IDs) and copies it to the clipboard; `carriot writeup [--hours N]` prints it.
-    - `prefix S` / cmd+shift+s opens the scout from anywhere: it switches to the reins session (started if needed) and opens or focuses the scout pane beside reins, as `S` in reins does. Pressed again from inside the scout, it goes back to the session you came from. `carriot scout` does the same.
-    - `S` opens the scout as a pane beside reins for follow-up questions, pre-filling the selected session; `c` closes it, as do `prefix X` and `/exit` inside it; quitting reins closes it too. The first start asks you to trust its folder once.
+    - `prefix S` / cmd+shift+s shows the scout in a popup from anywhere, starting it if it is not running. Pressed again inside the popup (or `prefix d`), it hides the popup; the scout keeps running in its own tmux session (`carriot-scout`), so the next `prefix S` brings back the same conversation. `carriot scout` does the same.
+    - `S` in reins shows the scout popup for follow-up questions, pre-filling the selected session. `c` in reins ends the scout and its conversation, as do `prefix X` and `/exit` inside it; quitting reins leaves it running. The first start asks you to trust its folder once.
 
     It runs in `scout/` next to the database, outside the hub, so the carriot hooks never track it and your MCP servers stay out (`--strict-mcp-config`). Its tools are limited to `carriot ls/screen/plan/pr`, read-only `sqlite3` on the database, `git log/diff/status/show` in the worktrees, and the sessions' transcripts in `~/.claude/projects`; summaries (needs, briefings, write-ups) get no tools at all, only the data reins hands them. One-off runs are not saved as transcripts.
 - **`carriot pick`**: fzf popup with preview; jump, plan, PR preview, pane capture.
@@ -180,7 +180,7 @@ Jumping to either (`enter`, `carriot jump`, `carriot next`) reconnects first: a 
 
 Hooks live in `carriot/.claude/settings.json`. All except the Bash PR gate run with `async: true`, so they never slow the agent. `hook-pr-gate` exits in bash unless the command contains `gh pr create`.
 
-tmux: everything lives in `carriot.tmux`. It appends the state dot to your existing window formats and binds `prefix O` (dashboard on the current session), `prefix T` (reins), `prefix F` (picker popup), `prefix b` (jump to the session waiting longest), `prefix P` (park), `prefix A` (new agent), `prefix X` (close agent and pane, asks first), `prefix R` (resume lost sessions, asks first), `prefix S` (scout pane from anywhere), `prefix Q` / `prefix W` (review queue / monitor overview, see Standing sessions) and `prefix G` (cheatsheet; also `carriot help`). Load it at the end of `~/.tmux.conf`:
+tmux: everything lives in `carriot.tmux`. It appends the state dot to your existing window formats and binds `prefix O` (dashboard on the current session), `prefix T` (reins), `prefix F` (picker popup), `prefix b` (jump to the session waiting longest), `prefix P` (park), `prefix A` (new agent), `prefix X` (close agent and pane, asks first), `prefix R` (resume lost sessions, asks first), `prefix S` (scout popup from anywhere), `prefix Q` / `prefix W` (review queue / monitor overview, see Standing sessions) and `prefix G` (cheatsheet; also `carriot help`). Load it at the end of `~/.tmux.conf`:
 
 ```tmux
 source-file -q ~/carriot/tools/carriot/carriot.tmux
@@ -220,7 +220,8 @@ Optional: `brew install glow git-delta` for nicer plan and diff rendering in the
 | `CARRIOT_AGENT_MODEL` | `openrouter/auto` | model for new agents (`carriot new`, `prefix A`, `a` in reins); the default needs an OpenRouter `ANTHROPIC_BASE_URL` |
 | `CARRIOT_AGENT_CONTEXT_TOKENS` | `1000000` with `openrouter/auto` | context window new agents assume (`CLAUDE_CODE_MAX_CONTEXT_TOKENS`); Claude Code doesn't know the auto router's window. Empty leaves Claude Code's guess |
 | `CARRIOT_SCOUT_MODEL` | `deepseek/deepseek-v4.1-flash` | model for the scout; the default needs an OpenRouter `ANTHROPIC_BASE_URL`, otherwise use e.g. `haiku` |
-| `CARRIOT_SCOUT_WIDTH` | `40%` | width of the scout pane |
+| `CARRIOT_SCOUT_WIDTH` / `CARRIOT_SCOUT_HEIGHT` | `80%` | size of the scout popup |
+| `CARRIOT_SCOUT_SESSION` | `carriot-scout` | tmux session the scout runs in |
 | `CARRIOT_STANDING_SESSION` | `carriot-standing` | tmux session for standing sessions |
 | `CARRIOT_STANDING_CONFIG` | `~/.config/carriot/standing.json` | where standing sessions are defined |
 | `CARRIOT_BRIEF_AFTER_MINUTES` | `15` | time away from reins after which coming back opens a brief (the first visit of a day always does) |

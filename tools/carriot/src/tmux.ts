@@ -114,8 +114,11 @@ export const HOME_SESSION = process.env.CARRIOT_HOME_SESSION ?? "carriot";
  */
 export const STANDING = process.env.CARRIOT_STANDING_SESSION ?? "carriot-standing";
 
+/** The scout runs in a tmux session of its own and shows up in a popup; hiding the popup leaves it running. */
+export const SCOUT = process.env.CARRIOT_SCOUT_SESSION ?? "carriot-scout";
+
 /** carriot's own sessions: nothing an agent needs (new windows, unparked ones) is ever placed in them. */
-const OWN = new Set([PARK, REINS, STANDING]);
+const OWN = new Set([PARK, REINS, STANDING, SCOUT]);
 
 export const isParked = (target: string | null | undefined) => !!target && target.startsWith(`${PARK}:`);
 
@@ -301,29 +304,81 @@ export function flash(message: string, ms: number): boolean {
   return tmux("display-message", "-d", String(ms), ...(pane ? ["-t", pane] : []), message) !== null;
 }
 
-/** The scout pane in the same window as `pane`, marked with @carriot_scout; null when there is none. */
-export function scoutPane(pane: string): string | null {
-  const out = tmux("list-panes", "-t", pane, "-F", "#{pane_id}\t#{@carriot_scout}");
-  return out?.split("\n").map((l) => l.split("\t")).find(([, mark]) => mark === "1")?.[0] ?? null;
+/** The pane running the scout; null when it is not running. */
+export function scoutPane(): string | null {
+  const out = tmux("list-panes", "-s", "-t", `=${SCOUT}`, "-F", "#{pane_id}\t#{@carriot_scout}");
+  if (out === null) return null;
+  const [pane, mark] = out.split("\n")[0].split("\t");
+  if (pane && mark === "1") return pane;
+  // A tmux restore brings the session back without its mark and without the scout in it: clear it away.
+  tmux("kill-session", "-t", `=${SCOUT}`);
+  return null;
 }
 
-/** Splits a marked scout pane off to the right of `pane`, running `command`; returns its id. */
-export function splitScout(pane: string, opts: { cwd: string; command: string; size: string }): string | null {
-  const id = tmux("split-window", "-h", "-P", "-F", "#{pane_id}", "-t", pane, "-l", opts.size, "-c", opts.cwd, opts.command);
-  if (id) tmux("set-option", "-p", "-t", id, "@carriot_scout", "1");
+/** Starts the scout's tmux session, running `command`; returns its pane. The session ends when the scout exits. */
+export function startScout(opts: { cwd: string; command: string }): string | null {
+  const id = tmux("new-session", "-d", "-s", SCOUT, "-n", "scout", "-c", opts.cwd, "-P", "-F", "#{pane_id}", opts.command);
+  if (!id) return null;
+  // Session options, set through the pane: set-option does not take a bare "=session" target.
+  tmux("set-option", "-t", id, "@carriot_scout", "1");
+  tmux("set-option", "-t", id, "status", "off");
+  // When the scout exits, the popup's client must detach (closing the popup), not switch to another session inside it.
+  tmux("set-option", "-t", id, "detach-on-destroy", "on");
   return id;
 }
 
-export const isScout = (pane: string) => tmux("display-message", "-p", "-t", pane, "#{@carriot_scout}") === "1";
+export const isScout = (pane: string) => tmux("display-message", "-p", "-t", pane, "#{session_name}") === SCOUT;
+
+/** The client looking at `pane`'s session (the most recently active one), else the most recently active client. */
+function clientOf(pane?: string): string | null {
+  const session = pane ? tmux("display-message", "-p", "-t", pane, "#{session_name}") : null;
+  const list = (target: string[]) =>
+    (tmux("list-clients", ...target, "-F", "#{client_activity}\t#{client_name}") ?? "")
+      .split("\n")
+      .filter(Boolean)
+      .map((l) => l.split("\t"))
+      .sort((a, b) => Number(b[0]) - Number(a[0]))[0]?.[1];
+  return (session ? list(["-t", `=${session}`]) : undefined) ?? list([]) ?? null;
+}
+
+/**
+ * Shows the scout in a popup on the client looking at `from`. The popup attaches a client of its own to the scout's
+ * session, so detaching it (hideScout, prefix d) closes the popup and leaves the scout running.
+ */
+export function showScout(from: string | undefined, size: { width: string; height: string }): boolean {
+  const client = clientOf(from);
+  const socket = tmux("display-message", "-p", "#{socket_path}");
+  if (!client || !socket) return false;
+  const attach = `env -u TMUX tmux -S '${socket.replaceAll("'", `'\\''`)}' attach-session -t '=${SCOUT}'`;
+  try {
+    // display-popup only returns once the popup closes: leave it running so the key binding or reins does not wait.
+    Bun.spawn(
+      ["tmux", "display-popup", "-c", client, "-E", "-w", size.width, "-h", size.height, "-T", " scout · prefix S hides it ", attach],
+      { stdio: ["ignore", "ignore", "ignore"], env: TMUX_ENV },
+    ).unref();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Closes every popup showing the scout; the scout keeps running. */
+export function hideScout(): boolean {
+  return tmux("detach-client", "-s", `=${SCOUT}`) !== null;
+}
+
+/** Ends the scout and its conversation. */
+export function killScout(): boolean {
+  return tmux("kill-session", "-t", `=${SCOUT}`) !== null;
+}
 
 export function killPane(pane: string): boolean {
   return tmux("kill-pane", "-t", pane) !== null;
 }
 
-/** Focuses a pane and, if given, types `text` into it without submitting. */
-export function focusPane(pane: string, text?: string): boolean {
-  if (tmux("select-pane", "-t", pane) === null) return false;
-  return !text || tmux("send-keys", "-t", pane, "-l", text) !== null;
+/** Types `text` into a pane without submitting it. */
+export function typeText(pane: string, text: string): boolean {
+  return tmux("send-keys", "-t", pane, "-l", text) !== null;
 }
 
 /** Goes back to the tmux session the client was on before the current one. */
@@ -378,14 +433,4 @@ export function toggleReins(command: string): "in" | "out" {
 /** Starts the reins session with `command` when it is not running. */
 export function ensureReins(command: string) {
   if (tmux("has-session", "-t", `=${REINS}`) === null) tmux("new-session", "-d", "-s", REINS, "-n", "reins", command);
-}
-
-/** The pane running reins itself (not the scout pane beside it); null when reins is not running. */
-export function reinsPane(): string | null {
-  const out = tmux("list-panes", "-s", "-t", `=${REINS}`, "-F", "#{pane_id}\t#{@carriot_scout}");
-  return out?.split("\n").map((l) => l.split("\t")).find(([, mark]) => mark !== "1")?.[0] ?? null;
-}
-
-export function showReins() {
-  tmux("switch-client", "-t", `=${REINS}`);
 }

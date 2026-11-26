@@ -336,13 +336,12 @@ function startReport(job: Promise<scout.Report | null>, done?: (r: scout.Report)
   track("report", job, (r) => (r ? done?.(r) : say("The scout came back empty.")));
 }
 
-/** Hands the question to the scout pane (opened and focused if need be), about the selected session or all of them. */
+/** Hands the question to the scout and shows its popup, about the selected session or all of them. */
 function ask(text: string, all: boolean) {
   const s = all ? null : selected();
   if (!all && !s) return;
-  const pane = process.env.TMUX_PANE;
-  if (!pane) return say("The scout needs reins to run in tmux.");
-  say(scout.ask(pane, text, s));
+  if (!process.env.TMUX) return say("The scout needs reins to run in tmux.");
+  say(scout.ask(process.env.TMUX_PANE, text, s));
 }
 
 function copy(text: string): boolean {
@@ -620,7 +619,7 @@ function footer(width: number): string {
   if (asking !== null) {
     const s = selected();
     const about = asking.all ? "about all sessions" : `about ${s ? core.displayName(s) : "?"}`;
-    return fit(`${A.inverse} scout ${A.reset} ${A.grey}${about}:${A.reset} ${asking.text}${A.inverse} ${A.reset}  ${A.grey}enter sends it to the scout pane · tab ${asking.all ? "this session" : "all sessions"} · esc cancel${A.reset}`, width);
+    return fit(`${A.inverse} scout ${A.reset} ${A.grey}${about}:${A.reset} ${asking.text}${A.inverse} ${A.reset}  ${A.grey}enter sends it to the scout · tab ${asking.all ? "this session" : "all sessions"} · esc cancel${A.reset}`, width);
   }
   if (replying !== null) {
     const s = selected();
@@ -629,7 +628,7 @@ function footer(width: number): string {
   if (flash && flash.until > Date.now()) return fit(` ${A.bold}${flash.text}${A.reset}`, width);
   const keys = [
     ["j/k ^n/^p", "move"], ["/", "find"], ["s", "sort"], ["v", "group"], ["f", "kind"], ["enter", "open"], ["n", "next waiting"], ["1-5", "tabs"], ["J/K ^d/^u", "scroll"],
-    ["r", "reply"], ["p", "park"], ["t", "retag"], ["a", "new"], ["x", "close"], ["?", "ask"], ["b", "report"], ["w", "write-up"], ["S", "scout pane"], ["R", "resume lost"], ["o", "web"], ["q", "quit"],
+    ["r", "reply"], ["p", "park"], ["t", "retag"], ["a", "new"], ["x", "close"], ["?", "ask"], ["b", "report"], ["w", "write-up"], ["S", "scout"], ["R", "resume lost"], ["o", "web"], ["q", "quit"],
   ];
   return fit(` ${keys.map(([k, v]) => `${A.bold}${k}${A.reset} ${A.grey}${v}${A.reset}`).join("  ")}`, width);
 }
@@ -868,15 +867,12 @@ function onKey(key: string) {
       asking = { text: "", all: !selected() };
       return;
     case "S": {
-      const pane = process.env.TMUX_PANE;
-      if (!pane) return say("The scout pane needs reins to run in tmux.");
-      const message = scout.openPane(pane, selected());
+      if (!process.env.TMUX) return say("The scout needs reins to run in tmux.");
+      const message = scout.open(process.env.TMUX_PANE, selected());
       return message ? say(message) : undefined;
     }
-    case "c": {
-      const pane = process.env.TMUX_PANE;
-      return pane ? say(scout.closePane(pane)) : undefined;
-    }
+    case "c":
+      return say(scout.close());
     case "b":
       if (reportOpen) reportOpen = false;
       else if (scout.lastReport() || pending.has("report")) reportOpen = true;
@@ -930,8 +926,6 @@ let timers: ReturnType<typeof setInterval>[] = [];
 
 function quit() {
   for (const t of timers) clearInterval(t);
-  const pane = process.env.TMUX_PANE;
-  if (pane) scout.closePane(pane);
   out.write(`${ESC}?25h${ESC}?1049l`);
   process.stdin.setRawMode?.(false);
   process.exit(0);

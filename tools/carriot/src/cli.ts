@@ -62,7 +62,7 @@ ${c.bold}TMUX${c.reset}  ${c.dim}(prefix = C-a)${c.reset}
   prefix P          park the current agent (it keeps running out of sight)
   prefix X          close the current agent and its pane (asks first)
   prefix R          resume every session lost in the last day (asks first)
-  prefix S          scout pane from anywhere (reins starts if needed); again from the scout: go back
+  prefix S          scout popup from anywhere; again from the scout: hide it (it keeps running)
   prefix Q          review-queue standing session (open or focus; again: go back)
   prefix W          monitor-overview standing session (same)
   prefix G          this cheatsheet
@@ -73,7 +73,7 @@ ${c.bold}WEZTERM${c.reset}  ${c.dim}(no prefix needed)${c.reset}
   cmd+shift+p       park the current agent    cmd+shift+o   web dashboard
   cmd+shift+w       close the current agent   cmd+/         this cheatsheet
   cmd+shift+r       review queue              cmd+shift+m   monitor overview
-  cmd+shift+s       scout (again: go back)
+  cmd+shift+s       scout popup (again: hide it)
 
 ${c.bold}REINS${c.reset}  ${c.dim}carriot reins${c.reset}
   j k  ↑ ↓  ^n ^p   move between sessions        g G   first / last
@@ -90,11 +90,11 @@ ${c.bold}REINS${c.reset}  ${c.dim}carriot reins${c.reset}
   a                 new agent window (type an optional first prompt, enter starts it)
   x                 close the selected session and its pane (y to confirm)
   o                 open in the web dashboard    q     quit
-  ?                 send a question to the scout pane about the selected session (opens it and focuses it); tab switches to all sessions
+  ?                 send a question to the scout about the selected session (opens its popup); tab switches to all sessions
   5                 scout tab: what a waiting session needs from you
   b                 report panel: daily brief (waiting on you, changes since your last visit), write-up, cross-session answers
   w                 write-up of the last 24h for your team (copied to the clipboard; also carriot writeup)
-  S                 scout pane for follow-up questions; c closes it (or prefix X / /exit inside it), and quitting reins closes it too
+  S                 scout popup for follow-up questions (prefix S or prefix d hides it); c ends it (or prefix X / /exit inside it)
 
 ${c.bold}PICKER POPUP${c.reset}  ${c.dim}carriot pick${c.reset}
   type to filter    enter jump    ctrl-p plan    ctrl-r PR preview
@@ -119,7 +119,7 @@ ${c.bold}COMMANDS${c.reset}
             [--category C]    only that category
   carriot tag [name|id] [C]     show or set a session's category: dev, review, alert, misc (no name: this pane;
                               --clear lets it follow its work again)
-  carriot scout                 open or focus the scout pane in reins from anywhere (from the scout: go back)
+  carriot scout                 show the scout in a popup from anywhere (from the scout: hide it)
   carriot standing [name]       open or focus a standing session (none: list them and whether they run)
   carriot next                  jump to the session that has waited the longest
   carriot jump <name|id>        switch tmux to a session (unparks or attaches first)
@@ -567,16 +567,11 @@ async function main() {
       return notify(r.message, !r.ok);
     }
     case "scout": {
-      // From anywhere: reins (started when needed) with the scout pane beside it, opened and focused. From the scout
-      // pane itself the same key goes back to the session you came from.
+      // From anywhere: the scout in a popup, started when needed. From inside it the same key hides the popup; the scout
+      // keeps running, conversation and all, until it is closed (prefix X, /exit, c in reins).
       const pane = process.env.TMUX_PANE;
-      if (pane && tmux.isScout(pane)) return tmux.switchBack();
-      tmux.ensureReins(`${self()} reins`);
-      const reinsPane = tmux.reinsPane();
-      if (!reinsPane) return notify("could not start reins", true);
-      const { openPane } = await import("./scout");
-      const message = openPane(reinsPane, null);
-      tmux.showReins();
+      const scout = await import("./scout");
+      const message = pane && tmux.isScout(pane) ? scout.hide() : scout.open(pane, null);
       return message ? notify(message) : undefined;
     }
     case "standing": {
