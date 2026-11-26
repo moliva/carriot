@@ -4,6 +4,7 @@ import { DATADOG_MONITOR, type Category } from "./category";
 import * as core from "./core";
 import * as db from "./db";
 import { fuzzyScore } from "./fuzzy";
+import * as scout from "./scout";
 import * as tmux from "./tmux";
 import { isStale, label, needsYou, type SessionRow } from "./types";
 import { linearLinks, prBadge, prRef, repoName, type PrStatus } from "./work";
@@ -12,7 +13,7 @@ import { linearLinks, prBadge, prRef, repoName, type PrStatus } from "./work";
 export interface AlfredItem {
   title: string;
   subtitle?: string;
-  /** What the workflow's action receives: `session:<id>`, `reins:`, `new:<TICKET>`, `review:<PR>`, `alert:<url>`, `prompt:<text>` or `open:<url>`. */
+  /** What the workflow's action receives: `session:<id>`, `reins:`, `new:<TICKET>`, `review:<PR>`, `alert:<url>`, `prompt:<text>`, `scout:<question>` or `open:<url>`. */
   arg?: string;
   valid?: boolean;
   mods?: Record<string, { arg?: string; subtitle?: string; valid?: boolean }>;
@@ -174,6 +175,20 @@ export function toItem(e: Entry): AlfredItem {
   };
 }
 
+/** The question after a leading `?` (what the scout is asked); null when the query is not a question. */
+export function scoutQuestion(query: string): string | null {
+  const q = query.trim();
+  return q.startsWith("?") ? q.slice(1).trim() : null;
+}
+
+function scoutItem(question: string): AlfredItem {
+  return {
+    title: `Ask the scout: ${question}`,
+    subtitle: "answers in the scout's popup, starting it if needed",
+    arg: `scout:${question}`,
+  };
+}
+
 function newItem(ticket: string, title: string | null, note: string): AlfredItem {
   return {
     title: `Start a session for ${ticket}`,
@@ -233,9 +248,13 @@ function reinsItem(entries: Entry[]): AlfredItem {
  * ticket id or Linear link also offers a new session after the matches, and a PR reference or link offers a review
  * session, and a Datadog monitor link offers an investigation; a session already running for that ticket, PR or
  * monitor comes first, so enter goes back to it. Any other text also offers a session that runs it as its first
- * prompt, last, so a question that matches nothing is one enter away.
+ * prompt, last, so a question that matches nothing is one enter away. A query starting with `?` is a question for the
+ * scout instead, and the list is just that row.
  */
 export function sessionItems(entries: Entry[], query: string): AlfredItem[] {
+  const question = scoutQuestion(query);
+  if (question !== null)
+    return [question ? scoutItem(question) : { title: "Ask the scout", subtitle: "type a question after ?", valid: false }];
   const t = parseTicket(query);
   const p = t ? null : parsePr(query);
   const a = t || p ? null : parseAlert(query);
@@ -306,6 +325,13 @@ export function go(arg: string, hub: string, bin = "carriot"): string {
     case "alert": {
       const a = parseAlert(value);
       return a ? startSession(alertPrompt(a), `alert-${a.id}`, hub, "alert") : `not a Datadog monitor link: ${value}`;
+    }
+    case "scout": {
+      const question = value.trim();
+      if (!question) return "not a question";
+      const message = scout.ask(undefined, question, null);
+      tmux.activateTerminal();
+      return message;
     }
     case "prompt": {
       const name = promptName(value);

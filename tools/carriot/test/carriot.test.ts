@@ -829,6 +829,16 @@ describe("alfred workflow", () => {
     expect(alfred.sessionItems([], "!!!").map((i) => i.valid)).toEqual([false]);
   });
 
+  test("a question after ? goes to the scout, and that is the whole list", () => {
+    expect(alfred.scoutQuestion("  ?  api#321 ")).toBe("api#321");
+    expect(alfred.scoutQuestion("drift")).toBeNull();
+    expect(alfred.sessionItems([entry()], "? why is drift stuck")).toEqual([
+      { title: "Ask the scout: why is drift stuck", subtitle: "answers in the scout's popup, starting it if needed", arg: "scout:why is drift stuck" },
+    ]);
+    expect(alfred.sessionItems([entry()], "?").map((i) => i.valid)).toEqual([false]);
+    expect(alfred.go("scout:   ", "/hub")).toContain("not a question");
+  });
+
   test("a session name is lowercase words joined by hyphens", () => {
     expect(alfred.sessionName("a-new-session-name")).toBe("a-new-session-name");
     expect(alfred.sessionName("  Fix the Thing!  ")).toBe("fix-the-thing");

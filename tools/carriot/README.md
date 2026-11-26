@@ -47,6 +47,7 @@ One Alfred keyword, **`cs`**, to find a session and jump to it, open reins, or s
 | a PR link or `repo#123` / `owner/repo#123` | sessions on that PR, then **Review repo#123** |
 | a Datadog monitor link (`https://app.datadoghq.com/monitors/123?group=…`, as alert notifications link it) | sessions that mention that monitor, then **Investigate Datadog monitor 123** |
 | any other text that is not one of the above (`why does the drift monitor fire`) | the sessions that match, then **Start a session named why-does-the**, which runs the text as its first prompt |
+| `?` then a question (`? why is the drift alert firing`) | just **Ask the scout: …**: the question goes to the scout's popup, and the terminal comes forward. The scout starts if it is not running; a running one gets the question submitted |
 
 The search covers the session name, ticket id and title, PR number (`123`, `api#123`) and title, repo, branch, working folder and latest prompt; PR links in a session's latest messages count too. Words are fuzzy-matched on names and ids, and matched as plain text in titles and prompts, the same as `/` in reins.
 
@@ -72,7 +73,7 @@ Each session row shows a state dot (🔴 needs you, 🟡 your turn, 🟢 working
 **Behind the scenes.** The workflow calls three subcommands, all usable from a shell:
 
 - `carriot alfred sessions [query]`: the list, as Alfred script-filter JSON.
-- `carriot alfred go <arg>`: the action (`session:<id>`, `reins:`, `new:<TICKET>`, `review:<PR>`, `alert:<url>`, `prompt:<text>`, `open:<url>`); it prints a line for Alfred's notification (`started abc-12`, or what went wrong).
+- `carriot alfred go <arg>`: the action (`session:<id>`, `reins:`, `new:<TICKET>`, `review:<PR>`, `alert:<url>`, `prompt:<text>`, `scout:<question>`, `open:<url>`); it prints a line for Alfred's notification (`started abc-12`, or what went wrong).
 - `carriot alfred install [--no-open]`: builds the package.
 
 The terminal brought forward is `CARRIOT_TERMINAL_APP` (default WezTerm). Ticket titles in the list come from Linear when a key is configured (see below). Jumping and starting need the tmux server running.
