@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -1621,5 +1621,77 @@ describe("the read-only gh for unattended reviews", () => {
   test("it refuses to run without knowing the real gh", () => {
     const p = Bun.spawnSync([guard, "pr", "view", "1"], { env: { ...process.env, CARRIOT_REAL_GH: "" }, stdout: "pipe", stderr: "pipe" });
     expect(p.exitCode).not.toBe(0);
+  });
+});
+
+describe("shortcuts", () => {
+  const root = join(import.meta.dir, "..");
+  const read = (f: string) => readFileSync(join(root, f), "utf8");
+  const mod = () => import("../src/shortcuts");
+
+  /** carriot.wezterm.lua: "cmd+shift+r" → the tmux prefix key it sends ("Q"). */
+  const wezterm = () => {
+    const out = new Map<string, string>();
+    const re = /\{ mods = "([A-Z|]+)", key = "([^"]+)", action = keys\.tmux_prefixed_key\(\{ (mods = "SHIFT", )?key = "([^"]+)" \}\) \}/g;
+    for (const m of read("carriot.wezterm.lua").matchAll(re)) out.set(`${m[1].toLowerCase().replace("|", "+")}+${m[2]}`, m[3] ? m[4].toUpperCase() : m[4]);
+    return out;
+  };
+
+  test("every tmux key in the list is bound in carriot.tmux", async () => {
+    const { ALL } = await mod();
+    const tmux = read("carriot.tmux");
+    for (const s of ALL) if (s.tmux) expect(new RegExp(`^bind ${s.tmux} `, "m").test(tmux), `${s.name}: prefix ${s.tmux}`).toBe(true);
+  });
+
+  test("every WezTerm shortcut in the list is bound, and sends the tmux key listed for it", async () => {
+    const { ALL } = await mod();
+    const bound = wezterm();
+    for (const s of ALL) if (s.wezterm) expect(bound.get(s.wezterm), `${s.name}: ${s.wezterm}`).toBe(s.tmux);
+  });
+
+  test("every reins key in the list is handled by reins", async () => {
+    const { ALL } = await mod();
+    const reins = read("src/reins.ts");
+    for (const s of ALL) if (s.reins) expect(reins.includes(`case "${s.reins}"`), `${s.name}: ${s.reins} in reins`).toBe(true);
+  });
+
+  test("the work surfaces and help have a key in tmux, WezTerm and reins", async () => {
+    const { GROUPS } = await mod();
+    for (const g of GROUPS.filter((g) => g.title !== "Sessions"))
+      for (const s of g.items) expect([s.name, !!s.tmux, !!s.wezterm, !!s.reins]).toEqual([s.name, true, true, true]);
+  });
+
+  test("no key is used for two things on the same surface", async () => {
+    const { ALL } = await mod();
+    for (const surface of ["tmux", "wezterm", "reins"] as const) {
+      const keys = ALL.map((s) => s[surface]).filter(Boolean);
+      expect(keys.length, surface).toBe(new Set(keys).size);
+    }
+  });
+
+  test("reins' footer shows help and the work surface keys", async () => {
+    const { GROUPS } = await mod();
+    const reins = read("src/reins.ts");
+    const footer = reins.slice(reins.indexOf("const keys = ["), reins.indexOf("return fit(` ${keys.map"));
+    for (const g of GROUPS.filter((g) => g.title !== "Sessions"))
+      for (const s of g.items) expect(footer.includes(`["${s.reins}",`), `${s.name} (${s.reins}) in the footer`).toBe(true);
+  });
+
+  test("the README table is the generated one", async () => {
+    const { markdown } = await mod();
+    const readme = read("README.md");
+    const block = readme.slice(readme.indexOf("<!-- shortcuts:start -->") + "<!-- shortcuts:start -->".length, readme.indexOf("<!-- shortcuts:end -->")).trim();
+    expect(block).toBe(markdown());
+  });
+
+  test("the cheatsheet lists every shortcut with its keys", async () => {
+    const { ALL } = await mod();
+    const p = Bun.spawnSync([process.execPath, join(root, "src/cli.ts"), "help"], { env: { ...process.env, CARRIOT_DB: join(dir, "help.db") }, stdout: "pipe", stderr: "pipe" });
+    const text = p.stdout.toString().replace(/\x1b\[[0-9;]*m/g, "");
+    for (const s of ALL) {
+      expect(text, s.name).toContain(s.name);
+      if (s.tmux) expect(text, `${s.name} tmux`).toContain(`prefix ${s.tmux}`);
+      if (s.wezterm) expect(text, `${s.name} wezterm`).toContain(s.wezterm);
+    }
   });
 });

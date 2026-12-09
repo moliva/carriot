@@ -4,6 +4,32 @@ Status of every agent session at a glance: who is working, planning, or waiting 
 
 Open `docs/carriot-overview.html` in a browser for the full walkthrough (workflow, terminal UI, web dashboard, architecture).
 
+## Shortcuts
+
+Every shortcut, in tmux (prefix `C-a`), WezTerm (no prefix) and inside reins. `carriot help` prints this with every popup's keys, and so do `prefix G`, `cmd+/` and `h` in reins; the popups also list their own keys at the top. This table is generated from `src/shortcuts.ts` (`bun src/shortcuts.ts`), and a test checks each key against `carriot.tmux`, `carriot.wezterm.lua` and reins, so it cannot drift from the code.
+
+<!-- shortcuts:start -->
+|  | tmux | WezTerm | reins | does |
+| --- | --- | --- | --- | --- |
+| **Sessions** |  |  |  |  |
+| Reins | `prefix T` | `cmd+shift+a` | — | every session, full screen (again: go back) |
+| Picker | `prefix F` | `cmd+g` | `/` | fuzzy session picker popup (in reins: find) |
+| Next waiting | `prefix b` | `cmd+b` | `n` | jump to the session waiting on you the longest |
+| New agent | `prefix A` | `cmd+shift+t` | `a` | new agent window, optional first prompt |
+| Park | `prefix P` | `cmd+shift+p` | `p` | park the session out of sight, it keeps running |
+| Close | `prefix X` | `cmd+shift+w` | `x` | end the session and close its pane |
+| Resume lost | `prefix R` | — | `R` | reopen sessions lost in the last day |
+| Web dashboard | `prefix O` | `cmd+shift+o` | `o` | the dashboard, on the current session |
+| **Work surfaces** |  |  |  |  |
+| Review board | `prefix B` | `cmd+shift+b` | `B` | new PRs to review, the reviews carriot ran, act on them |
+| Review queue | `prefix Q` | `cmd+shift+r` | `Q` | the review-queue session, to review in a conversation |
+| My open PRs | `prefix M` | `cmd+shift+g` | `P` | your open PRs and what blocks each from merging |
+| Monitors | `prefix W` | `cmd+shift+m` | `M` | triggering, unmuted monitors; investigate one |
+| Scout | `prefix S` | `cmd+shift+s` | `S` | the scout popup (in reins ? asks it about a session) |
+| **Help** |  |  |  |  |
+| Cheatsheet | `prefix G` | `cmd+/` | `h` | this list and every key |
+<!-- shortcuts:end -->
+
 ## How it works
 
 Agent hooks call `bin/carriot hook <agent>`. An adapter (`src/adapters/<agent>.ts`) normalizes the payload into a `AgentEvent`, which is written to SQLite (`~/.local/state/carriot/carriot.db`, override with `CARRIOT_DB`). Every surface reads that database:
@@ -84,7 +110,7 @@ Work you keep open all the time, such as a review queue, gets a session of its o
 
 | Key | Does |
 |---|---|
-| `prefix Q` / cmd+shift+r | the `review-queue` session |
+| `prefix Q` / cmd+shift+r / `Q` in reins | the `review-queue` session |
 
 Pressing the key starts the session when it is not running, focuses it when it is, and from inside it goes back to the session you came from (like reins). A session whose agent exited and left a shell is replaced by a fresh one. A window is found by a mark carriot sets on it, so the agent renaming its window does not lose it; after a tmux restore, which drops the mark, it is found by its window name.
 

@@ -7,6 +7,7 @@ import { CATEGORIES, parseCategory } from "./category";
 import * as core from "./core";
 import * as db from "./db";
 import { ansiFg, COLOUR, DELTA_THEME, GLOW_STYLE } from "./palette";
+import { table as shortcutTable } from "./shortcuts";
 import * as tmux from "./tmux";
 import { BLOCKED, isStale, label, needsYou, type SessionRow, type State } from "./types";
 
@@ -54,30 +55,9 @@ idle: no activity for a day (CARRIOT_STALE_AFTER_HOURS); grouped last, grey ○ 
 ⏸ parked (hidden tmux session)   ◌ bg (claude --bg, detached)   ◉ bg (attached in a window)
 enter / jump reconnects anything: parked sessions come back, background ones open a \`claude attach\` window
 
-${c.bold}TMUX${c.reset}  ${c.dim}(prefix = C-a)${c.reset}
-  prefix A          new agent window (claude --dangerously-skip-permissions)
-  prefix T          reins in its own tmux session (carriot-reins), on the session you came from; again: go back
-  prefix F          picker popup
-  prefix M          your open PRs on GitHub and what blocks each, in a popup
-  prefix b         jump to the session that has waited on you the longest
-  prefix P          park the current agent (it keeps running out of sight)
-  prefix X          close the current agent and its pane (asks first)
-  prefix R          resume every session lost in the last day (asks first)
-  prefix S          scout popup from anywhere; again from the scout: hide it (it keeps running)
-  prefix Q          review-queue standing session (open or focus; again: go back)
-  prefix W          triggering monitors popup (refreshes by itself)
-  prefix B          review board: new PRs to review, the reviews carriot ran, act on them (popup)
-  prefix G          this cheatsheet
-
-${c.bold}WEZTERM${c.reset}  ${c.dim}(no prefix needed)${c.reset}
-  cmd+shift+t       new agent window          cmd+b         next waiting
-  cmd+shift+a       reins (again: go back)    cmd+g         picker popup
-  cmd+shift+p       park the current agent    cmd+shift+o   web dashboard
-  cmd+shift+w       close the current agent   cmd+/         this cheatsheet
-  cmd+shift+r       review queue              cmd+shift+m   monitors popup
-  cmd+shift+b       review board popup
-  cmd+shift+s       scout popup (again: hide it)
-  cmd+shift+g       your open PRs popup
+${c.bold}SHORTCUTS${c.reset}  ${c.dim}tmux prefix = C-a · WezTerm needs no prefix · reins keys work inside reins (h there shows this)${c.reset}
+${shortcutTable((x) => `${c.bold}${x}${c.reset}`, (x) => `${c.dim}${x}${c.reset}`)}
+  ${c.dim}each popup lists its own keys at the top; the sections below describe them${c.reset}
 
 ${c.bold}REINS${c.reset}  ${c.dim}carriot reins${c.reset}
   j k  ↑ ↓  ^n ^p   move between sessions        g G   first / last
@@ -98,8 +78,9 @@ ${c.bold}REINS${c.reset}  ${c.dim}carriot reins${c.reset}
   b                 report panel: brief on request (waiting on you, changes since your last visit), write-up
   w                 write-up of the last 24h for your team (copied to the clipboard; also carriot writeup)
   S                 scout popup for follow-up questions (prefix S or prefix d hides it); c ends it (or prefix X / /exit inside it)
-  P                 your open PRs popup (see below)    M   triggering monitors popup
-  B                 review board popup (review queue)
+  h                 this cheatsheet in a popup (also prefix G, cmd+/)
+  P                 your open PRs popup    M  triggering monitors popup    B  review board popup
+  Q                 the review queue session (open or focus; prefix Q again from it goes back)
 
 ${c.bold}PULL REQUESTS POPUP${c.reset}  ${c.dim}carriot mine${c.reset}
   enter             jump to the session on that PR (opens it on GitHub when none)

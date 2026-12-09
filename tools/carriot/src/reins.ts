@@ -590,9 +590,11 @@ function footer(width: number): string {
     return fit(`${A.inverse} reply ${A.reset} ${A.grey}to ${s ? core.displayName(s) : "?"}:${A.reset} ${replying}${A.inverse} ${A.reset}  ${A.grey}enter send · esc cancel${A.reset}`, width);
   }
   if (flash && flash.until > Date.now()) return fit(` ${A.bold}${flash.text}${A.reset}`, width);
+  // Help and the work surfaces come first, so even a narrow window shows how to reach them.
   const keys = [
-    ["j/k ^n/^p", "move"], ["/", "find"], ["s", "sort"], ["v", "group"], ["f", "kind"], ["enter", "open"], ["n", "next waiting"], ["1-4", "tabs"], ["J/K ^d/^u", "scroll"],
-    ["r", "reply"], ["p", "park"], ["t", "retag"], ["a", "new"], ["x", "close"], ["?", "ask"], ["b", "report"], ["w", "write-up"], ["S", "scout"], ["R", "resume lost"], ["o", "web"], ["q", "quit"],
+    ["h", "help"], ["B", "reviews"], ["Q", "queue"], ["P", "my PRs"], ["M", "monitors"], ["S", "scout"], ["?", "ask"],
+    ["j/k ^n/^p", "move"], ["/", "find"], ["enter", "open"], ["n", "next waiting"], ["r", "reply"], ["a", "new"], ["p", "park"], ["x", "close"],
+    ["b", "report"], ["w", "write-up"], ["s", "sort"], ["v", "group"], ["f", "kind"], ["t", "retag"], ["1-4", "tabs"], ["J/K ^d/^u", "scroll"], ["R", "resume lost"], ["o", "web"], ["q", "quit"],
   ];
   return fit(` ${keys.map(([k, v]) => `${A.bold}${k}${A.reset} ${A.grey}${v}${A.reset}`).join("  ")}`, width);
 }
@@ -838,6 +840,13 @@ function onKey(key: string) {
     case "P":
       if (!process.env.TMUX) return say("The PR list needs reins to run in tmux.");
       return say(tmux.popup(process.env.TMUX_PANE, `${process.env.CARRIOT_BIN ?? "carriot"} mine`, "your pull requests · esc closes") ? "" : "Could not open the PR popup.");
+    case "h":
+      if (!process.env.TMUX) return say("Run `carriot help` for the cheatsheet.");
+      return say(tmux.popup(process.env.TMUX_PANE, `${process.env.CARRIOT_BIN ?? "carriot"} help | less -R`, "carriot keys · q closes") ? "" : "Could not open the cheatsheet.");
+    case "Q":
+      if (!process.env.TMUX) return say("The review queue session needs reins to run in tmux.");
+      Bun.spawn([process.env.CARRIOT_BIN ?? "carriot", "standing", "review-queue"], { stdout: "ignore", stderr: "ignore" });
+      return say("Opening the review queue session…");
     case "B":
       if (!process.env.TMUX) return say("The review board needs reins to run in tmux.");
       return say(tmux.popup(process.env.TMUX_PANE, `${process.env.CARRIOT_BIN ?? "carriot"} reviews`, "review board · esc closes") ? "" : "Could not open the review board.");
