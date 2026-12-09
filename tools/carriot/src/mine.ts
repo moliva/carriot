@@ -137,7 +137,7 @@ export function summarize(node: any): Mine {
 }
 
 /** The detail fields of one PR; `isRequired` has to be asked per pull request, hence the id. */
-const detailFields = (id: string) => `number url title isDraft headRefName baseRefName updatedAt mergeable mergeStateStatus reviewDecision isInMergeQueue
+export const detailFields = (id: string) => `number url title isDraft headRefName baseRefName updatedAt mergeable mergeStateStatus reviewDecision isInMergeQueue
   autoMergeRequest { enabledAt }
   repository { nameWithOwner }
   latestReviews(first: 20) { nodes { author { login } state } }
@@ -154,7 +154,7 @@ export const detailQuery = (ids: string[]) =>
 /** Your open PRs, most recently updated first. Faster than a search, and it needs no login lookup. */
 const OPEN = `query { viewer { pullRequests(states: OPEN, first: 100, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { id repository { nameWithOwner isArchived } } } } }`;
 
-function gh(args: string[]): string | null {
+export function gh(args: string[]): string | null {
   try {
     const p = Bun.spawnSync(["gh", ...args], { stdout: "pipe", stderr: "ignore" });
     return p.exitCode === 0 ? p.stdout.toString() : null;
@@ -322,7 +322,7 @@ export interface SessionRef {
 }
 
 /** The session working on a PR: the one that has its number, else the one on its branch. `refs` come most urgent first. */
-export function sessionFor(m: Mine, refs: SessionRef[]): SessionRef | undefined {
+export function sessionFor(m: Pick<Mine, "repo" | "number" | "branch">, refs: SessionRef[]): SessionRef | undefined {
   const same = (r: SessionRef) => r.repo?.toLowerCase() === m.repo.toLowerCase();
   return refs.find((r) => same(r) && r.pr === m.number) ?? refs.find((r) => same(r) && r.branch === m.branch);
 }

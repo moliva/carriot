@@ -157,6 +157,26 @@ Either way the list lives in carriot's database and the watcher keeps it fresh (
 
 **Keys:** enter jumps to the session looking into that monitor (the one named `alert-<id>`, or whose first prompt links it), and starts one when there is none: the same read-only investigation as *Investigate Datadog monitor* in Alfred. ctrl-o opens the monitor in Datadog, ctrl-r refreshes, esc closes. Each row shows priority, status, the session on it, the name and its team and service.
 
+## Review board
+
+`prefix B` / cmd+shift+b (or `B` in reins) opens a popup of the PRs you reviewed in the last two weeks (`CARRIOT_REVIEWS_DAYS`) and how each one stands, the ones that need you first. `prefix Q` / cmd+shift+r still runs the review queue itself (the `review-queue` standing session); `ctrl-g` in the board does the same, so you can run it from where you look at the results. `carriot reviews` opens the board from a shell; `carriot reviews list [--json]` prints it.
+
+A row shows the resolution, the PR, its author, Specter's score and what still blocks the PR (the tags of *Open pull requests*), then the title. Highlighting one shows everything: the resolution and why, a short summary (the review session's, else the first line of your review, else of the PR description), the blockers the review found, the PR's merge state, the other reviewers, your review's date, commit and first lines.
+
+| Resolution | Means |
+|---|---|
+| `confirm: <verdict>` | the review session proposed a verdict you have not confirmed, so nothing is posted yet |
+| `author pushed` / `head moved` | new commits since you requested changes / approved: it needs another look |
+| `changes requested` | your request still stands on the current commit: waiting on the author |
+| `commented` | you commented without a verdict |
+| `approved` | approved on the current commit, waiting to merge |
+| `skipped` | the review session skipped it (open bot findings, waiting on the author, duplicate), with its reason |
+| `merged · approved`, `closed · changes` | finished, with what you decided |
+
+**Where it comes from:** GitHub for everything it knows (your latest decisive review, whether the head moved since, the PR's checks, threads, conflicts and Specter, which PRs you reviewed: your own are left out), kept in carriot's database and refreshed by the watcher like the PR and monitor lists. What GitHub cannot know yet comes from notes the review-queue skill records with `carriot reviews note <owner/repo#N | PR link> --state proposed|posted|skipped --verdict … --summary … --blocker … --reason …` (see "Recording in carriot" in the skill): a verdict proposed but not posted, a PR skipped and why. A noted PR shows at once, before GitHub has been asked; fields you leave out keep their value. Notes older than the window drop out.
+
+**Keys:** enter jumps to the session working on that PR (matched like the PR list) and opens it on GitHub when there is none; ctrl-e starts a `/review-pr` session for it (or jumps to one); ctrl-g runs the review queue; ctrl-o opens it on GitHub; ctrl-r refreshes; esc closes.
+
 ## Open pull requests
 
 `prefix M` / cmd+shift+g (or `P` in reins) opens a popup with every open PR you authored on GitHub and what keeps it from merging, worst first. `carriot mine` does the same from a shell; `carriot mine list [--json]` prints the list.
@@ -226,7 +246,7 @@ Jumping to either (`enter`, `carriot jump`, `carriot next`) reconnects first: a 
 
 Hooks live in `carriot/.claude/settings.json`. All except the Bash PR gate run with `async: true`, so they never slow the agent. `hook-pr-gate` exits in bash unless the command contains `gh pr create`.
 
-tmux: everything lives in `carriot.tmux`. It appends the state dot to your existing window formats and binds `prefix O` (dashboard on the current session), `prefix T` (reins), `prefix F` (picker popup), `prefix b` (jump to the session waiting longest), `prefix P` (park), `prefix A` (new agent), `prefix X` (close agent and pane, asks first), `prefix R` (resume lost sessions, asks first), `prefix S` (scout popup from anywhere), `prefix M` (open PRs popup, see Open pull requests), `prefix Q` (review queue, see Standing sessions), `prefix W` (triggering monitors popup, see Triggering monitors) and `prefix G` (cheatsheet; also `carriot help`). Load it at the end of `~/.tmux.conf`:
+tmux: everything lives in `carriot.tmux`. It appends the state dot to your existing window formats and binds `prefix O` (dashboard on the current session), `prefix T` (reins), `prefix F` (picker popup), `prefix b` (jump to the session waiting longest), `prefix P` (park), `prefix A` (new agent), `prefix X` (close agent and pane, asks first), `prefix R` (resume lost sessions, asks first), `prefix S` (scout popup from anywhere), `prefix M` (open PRs popup, see Open pull requests), `prefix Q` (run the review queue, see Standing sessions), `prefix B` (review board, see Review board), `prefix W` (triggering monitors popup, see Triggering monitors) and `prefix G` (cheatsheet; also `carriot help`). Load it at the end of `~/.tmux.conf`:
 
 ```tmux
 source-file -q ~/carriot/tools/carriot/carriot.tmux
@@ -234,7 +254,7 @@ source-file -q ~/carriot/tools/carriot/carriot.tmux
 
 To turn it off, comment that line out and restart tmux. A plain reload restores your formats but keeps the bindings until the server restarts.
 
-WezTerm: `carriot.wezterm.lua` maps CMD shortcuts onto those tmux bindings (cmd+shift+t new agent, cmd+b next waiting, cmd+shift+a reins, cmd+g picker, cmd+shift+p park, cmd+shift+w close, cmd+/ cheatsheet, cmd+shift+o dashboard, cmd+shift+s scout, cmd+shift+g open PRs, cmd+shift+r review queue, cmd+shift+m triggering monitors). Load it at the end of `wezterm.lua`, passing the dotfiles `keys` helper:
+WezTerm: `carriot.wezterm.lua` maps CMD shortcuts onto those tmux bindings (cmd+shift+t new agent, cmd+b next waiting, cmd+shift+a reins, cmd+g picker, cmd+shift+p park, cmd+shift+w close, cmd+/ cheatsheet, cmd+shift+o dashboard, cmd+shift+s scout, cmd+shift+g open PRs, cmd+shift+r review queue, cmd+shift+b review board, cmd+shift+m triggering monitors). Load it at the end of `wezterm.lua`, passing the dotfiles `keys` helper:
 
 ```lua
 local carriot_ok, carriot = pcall(dofile, os.getenv("HOME") .. "/carriot/tools/carriot/carriot.wezterm.lua")
@@ -271,6 +291,8 @@ Optional: `brew install glow git-delta` for nicer plan and diff rendering in the
 | `CARRIOT_SCOUT_MODEL` | `deepseek/deepseek-v4.1-flash` | model for the scout; the default needs an OpenRouter `ANTHROPIC_BASE_URL`, otherwise use e.g. `haiku` |
 | `CARRIOT_SCOUT_WIDTH` / `CARRIOT_SCOUT_HEIGHT` | `80%` | size of the scout popup |
 | `CARRIOT_SCOUT_SESSION` | `carriot-scout` | tmux session the scout runs in |
+| `CARRIOT_REVIEWS_DAYS` | `14` | how far back the review board looks |
+| `CARRIOT_REVIEWS_FRESH_SECONDS` | `45` | how old the review board's list may be before it is fetched again |
 | `CARRIOT_MONITORS_CONFIG` | `~/.config/carriot/monitors.json` | your monitor list link |
 | `CARRIOT_MONITORS_MODEL` | the scout's model | model for the headless monitor refresh |
 | `CARRIOT_MONITORS_FRESH_SECONDS` | `60` with API keys, `600` without | how old the monitor list may be before it is fetched again |

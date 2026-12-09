@@ -40,6 +40,10 @@ bind O run-shell "TMUX_PANE=#{pane_id} ~/carriot/bin/carriot open"
 # focuses it when it is, and from inside it goes back. Defined in ~/.config/carriot/standing.json.
 bind Q run-shell "TMUX_PANE=#{pane_id} ~/carriot/bin/carriot standing review-queue"
 
+# prefix B: the review board in a popup: the PRs you reviewed lately, your verdict on each, what the review found and
+# what still blocks the PR. ctrl-g inside it runs the review queue (prefix Q).
+bind B display-popup -E -w 90% -h 80% -T " review board " "~/carriot/bin/carriot reviews"
+
 # prefix W: the triggering monitors in a popup. It reads the list carriot keeps fresh in the background; enter jumps to
 # (or starts) the session looking into a monitor, ctrl-o opens it in Datadog. Defined in ~/.config/carriot/monitors.json.
 bind W display-popup -E -w 90% -h 80% -T " triggering monitors " "~/carriot/bin/carriot monitors"

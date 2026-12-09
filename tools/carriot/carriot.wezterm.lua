@@ -69,6 +69,8 @@ function M.apply(config, keys)
     -- review queue: open the standing session, or focus it (again: go back); monitors: the popup of triggering monitors
     { mods = "CMD|SHIFT", key = "r", action = keys.tmux_prefixed_key({ mods = "SHIFT", key = "q" }) },
     { mods = "CMD|SHIFT", key = "m", action = keys.tmux_prefixed_key({ mods = "SHIFT", key = "w" }) },
+    -- review board: the PRs you reviewed and how each stands
+    { mods = "CMD|SHIFT", key = "b", action = keys.tmux_prefixed_key({ mods = "SHIFT", key = "b" }) },
     -- your open PRs and what blocks them
     { mods = "CMD|SHIFT", key = "g", action = keys.tmux_prefixed_key({ mods = "SHIFT", key = "m" }) },
     -- scout popup from anywhere (again: hide it, it keeps running)

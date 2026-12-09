@@ -91,6 +91,12 @@ export async function watch() {
     } catch (err) {
       core.logError(err);
     }
+    // And for the PRs you reviewed (`carriot reviews`).
+    try {
+      (await import("./reviews")).ensureFresh();
+    } catch (err) {
+      core.logError(err);
+    }
     // The same for the triggering monitors (`carriot monitors`), once a search is configured.
     try {
       const monitors = await import("./monitors");

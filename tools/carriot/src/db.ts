@@ -71,6 +71,15 @@ CREATE TABLE IF NOT EXISTS monitors (
   key TEXT PRIMARY KEY,
   data TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS reviewed_prs (
+  key TEXT PRIMARY KEY,
+  data TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS review_notes (
+  key TEXT PRIMARY KEY,
+  data TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS notes (
   session_id TEXT NOT NULL,
   kind TEXT NOT NULL,
@@ -390,6 +399,39 @@ export function putMonitors(rows: { key: string; data: string }[]) {
     const insert = d.query("INSERT INTO monitors (key, data) VALUES (?, ?)");
     for (const r of rows) insert.run(r.key, r.data);
   })();
+}
+
+/** PRs you reviewed, last fetched from GitHub (`carriot reviews`): one JSON document per `owner/repo#number`. */
+export function getReviewedPrs(): string[] {
+  return open().query<{ data: string }, []>("SELECT data FROM reviewed_prs").all().map((r) => r.data);
+}
+
+export function getReviewedPr(key: string): string | null {
+  return open().query<{ data: string }, [string]>("SELECT data FROM reviewed_prs WHERE key = ?").get(key)?.data ?? null;
+}
+
+export function putReviewedPrs(rows: { key: string; data: string }[]) {
+  const d = open();
+  d.transaction(() => {
+    d.query("DELETE FROM reviewed_prs").run();
+    const insert = d.query("INSERT INTO reviewed_prs (key, data) VALUES (?, ?)");
+    for (const r of rows) insert.run(r.key, r.data);
+  })();
+}
+
+/** What a review session recorded about a PR (`carriot reviews note`), newer than `since`. */
+export function getReviewNotes(since = 0): { key: string; data: string }[] {
+  return open().query<{ key: string; data: string }, [number]>("SELECT key, data FROM review_notes WHERE updated_at >= ?").all(since);
+}
+
+export function getReviewNote(key: string): string | null {
+  return open().query<{ data: string }, [string]>("SELECT data FROM review_notes WHERE key = ?").get(key)?.data ?? null;
+}
+
+export function putReviewNote(key: string, data: string) {
+  open()
+    .query("INSERT INTO review_notes (key, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at")
+    .run(key, data, Date.now());
 }
 
 export function getSetting(key: string): string | null {

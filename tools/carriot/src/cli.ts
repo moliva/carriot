@@ -66,6 +66,7 @@ ${c.bold}TMUX${c.reset}  ${c.dim}(prefix = C-a)${c.reset}
   prefix S          scout popup from anywhere; again from the scout: hide it (it keeps running)
   prefix Q          review-queue standing session (open or focus; again: go back)
   prefix W          triggering monitors popup (refreshes by itself)
+  prefix B          review board: the PRs you reviewed, your verdict and what is left (popup)
   prefix G          this cheatsheet
 
 ${c.bold}WEZTERM${c.reset}  ${c.dim}(no prefix needed)${c.reset}
@@ -74,6 +75,7 @@ ${c.bold}WEZTERM${c.reset}  ${c.dim}(no prefix needed)${c.reset}
   cmd+shift+p       park the current agent    cmd+shift+o   web dashboard
   cmd+shift+w       close the current agent   cmd+/         this cheatsheet
   cmd+shift+r       review queue              cmd+shift+m   monitors popup
+  cmd+shift+b       review board popup
   cmd+shift+s       scout popup (again: hide it)
   cmd+shift+g       your open PRs popup
 
@@ -97,11 +99,16 @@ ${c.bold}REINS${c.reset}  ${c.dim}carriot reins${c.reset}
   w                 write-up of the last 24h for your team (copied to the clipboard; also carriot writeup)
   S                 scout popup for follow-up questions (prefix S or prefix d hides it); c ends it (or prefix X / /exit inside it)
   P                 your open PRs popup (see below)    M   triggering monitors popup
+  B                 review board popup (PRs you reviewed)
 
 ${c.bold}PULL REQUESTS POPUP${c.reset}  ${c.dim}carriot mine${c.reset}
   enter             jump to the session on that PR (opens it on GitHub when none)
   ctrl-o            open on GitHub    ctrl-r refresh    esc close
   blockers          conflict · ci✗ failing checks · changes · threads (unresolved) · specter✗ · review · behind
+
+${c.bold}REVIEW BOARD POPUP${c.reset}  ${c.dim}carriot reviews${c.reset}
+  enter             jump to the session on that PR (GitHub when none)    ctrl-e  review it in a session
+  ctrl-g            run the review queue (prefix Q)    ctrl-o GitHub    ctrl-r refresh    esc close
 
 ${c.bold}MONITORS POPUP${c.reset}  ${c.dim}carriot monitors${c.reset}
   enter             jump to the session looking into that monitor, or start one (read-only investigation)
@@ -472,6 +479,10 @@ async function main() {
     }
     case "pick":
       return pick();
+    case "reviews": {
+      const { reviews } = await import("./reviews");
+      return reviews(rest);
+    }
     case "monitors": {
       const { monitors } = await import("./monitors");
       return monitors(rest);

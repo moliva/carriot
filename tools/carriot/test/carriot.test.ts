@@ -1174,3 +1174,99 @@ describe("monitors view", () => {
     expect(db.getMonitor("1")).toBeNull();
   });
 });
+
+describe("review board", () => {
+  const mod = () => import("../src/reviews");
+  const review = (over: Record<string, unknown> = {}) => ({ author: { login: "me" }, state: "APPROVED", submittedAt: "2026-12-08T10:00:00Z", body: "", commit: { oid: "aaa" }, comments: { totalCount: 0 }, ...over });
+  const node = (over: Record<string, unknown> = {}, reviews: unknown[] = []) => ({
+    number: 9, url: "https://github.com/acme/api/pull/9", title: "feat: x", isDraft: false, headRefName: "b", baseRefName: "main",
+    updatedAt: "2026-12-08T12:00:00Z", repository: { nameWithOwner: "acme/api" }, author: { login: "alice" }, state: "OPEN",
+    headRefOid: "aaa", additions: 10, deletions: 2, changedFiles: 3, body: "Adds x to y so z works fine.\n\nScore details (7/10)",
+    reviews: { nodes: reviews }, latestReviews: { nodes: [] }, reviewThreads: { nodes: [] }, ...over,
+  });
+  const entry = async (over: Record<string, unknown>, reviews: unknown[] = [], note: unknown = null) => {
+    const { summarizeReviewed } = await mod();
+    const row = summarizeReviewed(node(over, reviews), "me");
+    return { key: "acme/api#9", repo: "acme/api", number: 9, url: row.pr.url, title: row.pr.title, author: row.author, row, note } as any;
+  };
+
+  test("a PR is named by owner/repo#number or by its link", async () => {
+    const { parseKey } = await mod();
+    expect(parseKey("acme/api#9")).toEqual({ repo: "acme/api", number: 9 });
+    expect(parseKey("see https://github.com/acme/api/pull/9/files")).toEqual({ repo: "acme/api", number: 9 });
+    expect(parseKey("api#9")).toBeNull();
+  });
+
+  test("Specter's score and a PR's first line of prose are read from the description", async () => {
+    const { parseScore, prLead } = await mod();
+    expect(parseScore("x\nScore details (8/10)\ny")).toBe(8);
+    expect(parseScore("Preliminary score: 7/10")).toBe(7);
+    expect(parseScore("nothing")).toBeNull();
+    expect(prLead("<!-- template\nhidden text that is long enough to count -->\n## Summary\n\nTears down the retired service and its monitors.\n")).toBe("Tears down the retired service and its monitors.");
+    expect(prLead("## Only a heading")).toBeNull();
+  });
+
+  test("blockers come from the bullets under a Blockers heading", async () => {
+    const { reviewBlockers } = await mod();
+    expect(reviewBlockers("🤖️ Looks mostly fine.\n\n**Blockers:**\n- Missing auth check on `/admin`\n- Migration is not reversible\n\nNits below.")).toEqual(["Missing auth check on /admin", "Migration is not reversible"]);
+    expect(reviewBlockers("### Blockers\n1. The query is unbounded\n\n### Notes\n- fine")).toEqual(["The query is unbounded"]);
+    expect(reviewBlockers("Blockers: none")).toEqual([]);
+    expect(reviewBlockers("🤖️ All good.")).toEqual([]);
+  });
+
+  test("your last decision counts, not a later comment, and only your reviews", async () => {
+    const { summarizeReviewed } = await mod();
+    const r = summarizeReviewed(
+      node({}, [
+        review({ state: "CHANGES_REQUESTED", submittedAt: "2026-12-01T10:00:00Z", commit: { oid: "old" } }),
+        review({ state: "APPROVED", submittedAt: "2026-12-05T10:00:00Z" }),
+        review({ state: "COMMENTED", submittedAt: "2026-12-06T10:00:00Z" }),
+        review({ author: { login: "bob" }, state: "CHANGES_REQUESTED", submittedAt: "2026-12-07T10:00:00Z" }),
+      ]),
+      "ME",
+    );
+    expect(r.me).toMatchObject({ state: "APPROVED", commit: "aaa" });
+    expect(r.specter).toBe(7);
+    expect(r.author).toBe("alice");
+    expect(summarizeReviewed(node({}, [review({ author: { login: "bob" } })]), "me").me).toBeNull();
+  });
+
+  test("resolution follows your verdict and whether the head moved since", async () => {
+    const { resolution } = await mod();
+    const cases: [Record<string, unknown>, unknown[], unknown, string][] = [
+      [{}, [review({ state: "APPROVED" })], null, "approved"],
+      [{}, [review({ state: "CHANGES_REQUESTED" })], null, "changes"],
+      [{}, [review({ state: "COMMENTED" })], null, "commented"],
+      [{ headRefOid: "bbb" }, [review({ state: "CHANGES_REQUESTED" })], null, "rereview"],
+      [{ headRefOid: "bbb" }, [review({ state: "APPROVED" })], null, "rereview"],
+      [{ state: "MERGED" }, [review({ state: "APPROVED" })], null, "done"],
+      [{}, [], { state: "skipped", reason: "waiting on author", at: 1 }, "skipped"],
+      [{}, [], { state: "proposed", verdict: "request-changes", at: Date.now() }, "confirm"],
+      [{}, [review({ state: "APPROVED" })], { state: "proposed", verdict: "comment", at: Date.parse("2026-12-01T00:00:00Z") }, "approved"],
+      [{}, [], { state: "posted", verdict: "approve", at: 1 }, "approved"],
+    ];
+    for (const [over, reviews, note, want] of cases) expect(resolution(await entry(over, reviews as any, note)).status as string).toBe(want);
+    expect(resolution(await entry({ state: "MERGED" }, [review({ state: "APPROVED" })])).label).toBe("merged · approved");
+    expect(resolution(await entry({ headRefOid: "bbb" }, [review({ state: "CHANGES_REQUESTED" })])).label).toBe("author pushed");
+  });
+
+  test("a note updates what it is given and keeps the rest", async () => {
+    const { mergeNote } = await mod();
+    const first = mergeNote({}, { verdict: "request-changes", summary: " Does x. ", blocker: ["a", "b"], author: "@alice" }, 1);
+    expect(first).toEqual({ state: "proposed", verdict: "request-changes", summary: "Does x.", blockers: ["a", "b"], author: "alice", at: 1 });
+    expect(mergeNote(first, { state: "posted" }, 2)).toEqual({ ...first, state: "posted", at: 2 });
+    expect(mergeNote(first, { blocker: ["c"] }, 3).blockers).toEqual(["c"]);
+    expect(mergeNote({}, { state: "skipped", reason: "dup" }, 4)).toMatchObject({ state: "skipped", verdict: "skip", reason: "dup" });
+  });
+
+  test("the board lists reviewed PRs and PRs only a note knows, needing you first", async () => {
+    const { entries, keyOf, summarizeReviewed } = await mod();
+    const done = summarizeReviewed(node({ number: 1, state: "MERGED" }, [review({ state: "APPROVED" })]), "me");
+    const stale = summarizeReviewed(node({ number: 2, headRefOid: "bbb" }, [review({ state: "APPROVED" })]), "me");
+    db.putReviewedPrs([done, stale].map((r) => ({ key: keyOf(r.pr.repo, r.pr.number), data: JSON.stringify(r) })));
+    db.putReviewNote("acme/api#3", JSON.stringify({ state: "proposed", verdict: "approve", title: "only noted", author: "carol", at: Date.now() }));
+    const list = entries();
+    expect(list.map((e) => e.number)).toEqual([3, 2, 1]);
+    expect(list[0]).toMatchObject({ title: "only noted", author: "carol", row: null });
+  });
+});
