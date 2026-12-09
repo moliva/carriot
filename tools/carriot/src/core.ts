@@ -312,14 +312,14 @@ export function ago(ts: number): string {
 }
 
 /** Model new agents start on; the default needs an OpenRouter `ANTHROPIC_BASE_URL`. */
-const AGENT_MODEL = process.env.CARRIOT_AGENT_MODEL ?? "openrouter/auto";
+export const AGENT_MODEL = process.env.CARRIOT_AGENT_MODEL ?? "openrouter/auto";
 /**
  * Context window Claude Code assumes for new agents. It doesn't know openrouter/auto and would compact at its default
  * window, though the router can serve up to 2M tokens; an empty value leaves Claude Code's own guess.
  */
 const AGENT_CONTEXT_TOKENS =
   process.env.CARRIOT_AGENT_CONTEXT_TOKENS ?? (AGENT_MODEL === "openrouter/auto" ? "1000000" : "");
-const agentEnv = (): Record<string, string> =>
+export const agentEnv = (): Record<string, string> =>
   AGENT_CONTEXT_TOKENS ? { CLAUDE_CODE_MAX_CONTEXT_TOKENS: AGENT_CONTEXT_TOKENS } : {};
 
 const shellQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;

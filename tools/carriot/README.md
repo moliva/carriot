@@ -159,25 +159,46 @@ Either way the list lives in carriot's database and the watcher keeps it fresh (
 
 ## Review board
 
-`prefix B` / cmd+shift+b (or `B` in reins) opens a popup of the PRs you reviewed in the last two weeks (`CARRIOT_REVIEWS_DAYS`) and how each one stands, the ones that need you first. `prefix Q` / cmd+shift+r still runs the review queue itself (the `review-queue` standing session); `ctrl-g` in the board does the same, so you can run it from where you look at the results. `carriot reviews` opens the board from a shell; `carriot reviews list [--json]` prints it.
+`prefix B` / cmd+shift+b (or `B` in reins) opens the board for your review queue: the new PRs that need you, the reviews carriot ran on them, and what you decided on the ones you reviewed lately. You work through it with the keyboard: a PR comes in, gets reviewed without posting anything, and waits for you to approve it silently, approve it with nitpicks or request changes. `prefix Q` / cmd+shift+r still opens the `review-queue` session if you would rather review in a conversation. `carriot reviews` opens the board from a shell; `carriot reviews list [--json]` prints it.
 
-A row shows the resolution, the PR, its author, Specter's score and what still blocks the PR (the tags of *Open pull requests*), then the title. Highlighting one shows everything: the resolution and why, a short summary (the review session's, else the first line of your review, else of the PR description), the blockers the review found, the PR's merge state, the other reviewers, your review's date, commit and first lines.
+**The flow**
+
+1. **Discovery.** carriot runs your saved GitHub search itself (the watcher does, every couple of minutes, and opening the board does when it is stale) and keeps the PRs that need you. It splits an `(A OR B)` group of the search into one query per alternative, as GitHub's search needs, and applies the review-queue skill's filters: automation authors, PRs already decided on their current head (a team's request is met only by one of its members), your own comment when the author has not pushed since (waiting on the author), and PRs with open Medium+ findings from review bots. `carriot reviews queue` prints what it found and what it skipped, with the reason.
+2. **Review.** With auto-review on, each new PR (and each PR whose head moved) gets an unattended review: a worktree in the hub (`sessions/review-<repo>#<n>/<repo>`, detached on the PR head) and a headless Claude running your `review-pr` skill (`CARRIOT_AGENT_MODEL`, by default the same model as new sessions). Up to `CARRIOT_REVIEWS_CONCURRENCY` (2) run at once, and a review stops after `CARRIOT_REVIEWS_TIMEOUT_MINUTES` (30). The review is told to post nothing, and it cannot: its `gh` is `review/gh`, which only reads GitHub (it refuses `pr review`, `pr comment`, `pr merge`, any `api` call that is not a GET, any GraphQL mutation, and the rest). It has no way to edit files or push either. It ends with a verdict, a summary, blockers and drafted inline comments, which carriot stores as a proposal. The whole conversation is kept in `reviews/` next to the database (`ctrl-l`). **Auto-review starts off**: ctrl-t turns it on and off, and enter on a queued PR reviews that one now whatever the switch says.
+3. **Decide.** Enter on a PR with a finished review opens a chooser: *Approve silently* (no text, no comments), *Approve with N nitpicks*, *Request changes* (every comment, blockers first), each marked ★ when it is what the review proposed, plus *Review it again*, *Dismiss without posting* and *Open on GitHub*. The preview shows exactly what the choice would post, including what it leaves out (approving with nitpicks does not post the blockers, and says so). Nothing is posted by choosing: you confirm with a final `y`. Every posted text starts with 🤖️, nitpicks with `nitpick:`. A comment on a line GitHub cannot take (outside the diff) goes into the review text instead. Posting is refused when the PR moved since the review (the comments may no longer match the code) or is no longer open; review it again then.
+
+A row shows the resolution, the PR, its author, Specter's score and what still blocks the PR (the tags of *Open pull requests*). Highlighting one shows everything: the resolution and why, a short summary, the blockers the review found, its drafted inline comments, the PR's merge state, the other reviewers, and your own review.
 
 | Resolution | Means |
 |---|---|
-| `confirm: <verdict>` | the review session proposed a verdict you have not confirmed, so nothing is posted yet |
+| `ready: approve` / `ready: approve + N nits` / `ready: request changes` | the review is done and waits for your decision (`confirm: …` is the same for a proposal a session you ran recorded) |
+| `review failed` | the review did not finish (error in the preview, log on `ctrl-l`); enter runs it again, up to two tries on their own |
+| `reviewing…` | a review is running now |
+| `queued` / `queued (auto off)` / `head moved: queued` | it needs a review and has none yet |
 | `author pushed` / `head moved` | new commits since you requested changes / approved: it needs another look |
 | `changes requested` | your request still stands on the current commit: waiting on the author |
 | `commented` | you commented without a verdict |
 | `approved` | approved on the current commit, waiting to merge (dismissed from the board) |
-| `skipped` | the review session skipped it (open bot findings, waiting on the author, duplicate), with its reason |
+| `skipped` | dismissed, or skipped by a session with its reason |
 | `merged · changes`, `closed · commented` | finished, with what you decided (`merged · approved` is dismissed) |
 
-**Dismissed:** a PR you approved needs nothing more from you, so it is left off the board, open or merged; the header says how many, and `ctrl-a` shows them for a look (`ctrl-r` hides them again, and `carriot reviews list --all` prints them). A head that moves after your approval brings the PR back as `head moved`.
+**Dismissed:** a PR you approved needs nothing more from you, so it is left off the board, open or merged; the header says how many, and `ctrl-a` shows them (`ctrl-r` hides them again, and `carriot reviews list --all` prints them). A head that moves after your approval brings the PR back.
 
-**Where it comes from:** GitHub for everything it knows (your latest decisive review, whether the head moved since, the PR's checks, threads, conflicts and Specter, which PRs you reviewed: your own are left out), kept in carriot's database and refreshed by the watcher like the PR and monitor lists. What GitHub cannot know yet comes from notes the review-queue skill records with `carriot reviews note <owner/repo#N | PR link> --state proposed|posted|skipped --verdict … --summary … --blocker … --reason …` (see "Recording in carriot" in the skill): a verdict proposed but not posted, a PR skipped and why. A noted PR shows at once, before GitHub has been asked; fields you leave out keep their value. Notes older than the window drop out.
+**Setup:** `~/.config/carriot/reviews.json` (`CARRIOT_REVIEWS_CONFIG` overrides the path; local and untracked, since it names teams and bots):
 
-**Keys:** enter jumps to the session working on that PR (matched like the PR list) and opens it on GitHub when there is none; ctrl-e starts a `/review-pr` session for it (or jumps to one); ctrl-g runs the review queue; ctrl-o opens it on GitHub; ctrl-a shows the approved ones; ctrl-r refreshes; esc closes.
+```json
+{
+  "url": "https://github.com/pulls/search?q=…",
+  "ignoreAuthors": ["renovate", "dependabot"],
+  "findingBots": { "specter": ["Critical", "High", "Medium"], "coderabbit": ["Critical", "Major"] }
+}
+```
+
+`url` is your queue search as the browser shows it (or give `query`). `ignoreAuthors` are parts of logins whose PRs are not reviewed; `findingBots` say which bots' open threads, at which severities, hold a PR back. The repository of a PR must be cloned in `.base/` (`bin/add-repo <owner>/<repo>`); the owners found there, or `CARRIOT_PR_OWNERS`, limit the search.
+
+**Where the rest comes from:** GitHub for everything it knows (your latest decisive review, whether the head moved since, the PR's checks, threads, conflicts and Specter, which PRs you reviewed: your own are left out), kept in carriot's database and refreshed by the watcher like the PR and monitor lists. A review session you run yourself can add to it with `carriot reviews note <owner/repo#N | PR link> --state proposed|posted|skipped --verdict … --summary … --blocker … --reason …` (see "Recording in carriot" in the skill): a verdict proposed but not posted, a PR skipped and why. A noted PR shows at once, before GitHub has been asked; fields you leave out keep their value; notes older than the window drop out.
+
+**Keys:** enter acts on a PR (the chooser above; reviews a queued or failed one now; for the rest, jumps to the session working on it, or opens it on GitHub when there is none); ctrl-t turns auto-review on and off; ctrl-l shows a review's log; ctrl-e starts a `/review-pr` session for the PR (or jumps to one); ctrl-g opens the review queue session; ctrl-o opens the PR on GitHub; ctrl-a shows the approved ones; ctrl-r refreshes; esc closes. The review worktrees stay in the hub until you remove them.
 
 ## Open pull requests
 
@@ -294,6 +315,9 @@ Optional: `brew install glow git-delta` for nicer plan and diff rendering in the
 | `CARRIOT_SCOUT_WIDTH` / `CARRIOT_SCOUT_HEIGHT` | `80%` | size of the scout popup |
 | `CARRIOT_SCOUT_SESSION` | `carriot-scout` | tmux session the scout runs in |
 | `CARRIOT_REVIEWS_DAYS` | `14` | how far back the review board looks |
+| `CARRIOT_REVIEWS_CONFIG` | `~/.config/carriot/reviews.json` | your review queue search, ignored authors and review bots |
+| `CARRIOT_REVIEWS_CONCURRENCY` | `2` | how many unattended reviews run at once |
+| `CARRIOT_REVIEWS_TIMEOUT_MINUTES` | `30` | how long an unattended review may run |
 | `CARRIOT_REVIEWS_FRESH_SECONDS` | `45` | how old the review board's list may be before it is fetched again |
 | `CARRIOT_MONITORS_CONFIG` | `~/.config/carriot/monitors.json` | your monitor list link |
 | `CARRIOT_MONITORS_MODEL` | the scout's model | model for the headless monitor refresh |

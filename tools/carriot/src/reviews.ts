@@ -1,9 +1,13 @@
+import { existsSync } from "node:fs";
 import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
 import * as core from "./core";
 import * as db from "./db";
 import { A, clip, pad, popup as listPopup, say } from "./listpopup";
 import { blockers as mergeBlockers, detailFields, gh, liveRefs, owners, refOf as prRefOf, sessionFor, summarize, type Mine } from "./mine";
+import { cachedQueue, configured as queueConfigured, refreshQueue, type QueueItem } from "./queue";
+import { act, itemOf } from "./review-act";
+import * as reviewer from "./reviewer";
 import * as tmux from "./tmux";
 
 /**
@@ -58,6 +62,13 @@ export interface Note {
   /** Enough to list the PR before GitHub has been asked about it. */
   title?: string;
   author?: string;
+  /** The drafted review: text for the PR and the inline comments, which carriot's own review run writes. */
+  body?: string;
+  inline?: { path: string; line: number; kind: "blocker" | "nitpick"; body: string }[];
+  /** How many non-blocking comments the proposal carries (an approval with these is "approve with nitpicks"). */
+  nits?: number;
+  /** Written by an unattended review rather than recorded by a session you ran. */
+  auto?: boolean;
   at: number;
 }
 
@@ -70,6 +81,10 @@ export interface Entry {
   author: string;
   row: Reviewed | null;
   note: Note | null;
+  /** Set when the saved search lists the PR as needing your review. */
+  item?: QueueItem | null;
+  /** The unattended review of it, if there is one. */
+  job?: reviewer.Job | null;
 }
 
 export const keyOf = (repo: string, number: number) => `${repo}#${number}`;
@@ -160,8 +175,8 @@ export function summarizeReviewed(node: any, login: string): Reviewed {
 
 // --- resolution ---------------------------------------------------------------------------------------------------
 
-export type Status = "confirm" | "rereview" | "changes" | "commented" | "approved" | "skipped" | "done";
-const ORDER: Status[] = ["confirm", "rereview", "changes", "commented", "approved", "skipped", "done"];
+export type Status = "confirm" | "failed" | "reviewing" | "queued" | "rereview" | "changes" | "commented" | "approved" | "skipped" | "done";
+const ORDER: Status[] = ["confirm", "failed", "reviewing", "queued", "rereview", "changes", "commented", "approved", "skipped", "done"];
 
 export interface Resolution {
   status: Status;
@@ -174,15 +189,37 @@ const WORD: Record<Verdict, string> = { approve: "approve", "request-changes": "
 const STATE_SHORT = { APPROVED: "approved", CHANGES_REQUESTED: "changes", COMMENTED: "commented" } as const;
 const STATE_WORD = { APPROVED: "approved", CHANGES_REQUESTED: "changes requested", COMMENTED: "commented" } as const;
 
-/** Where a reviewed PR stands: what you decided, and whether that still holds. */
+/** The label of a proposal: what the review wants done, and with how many nitpicks. */
+function proposalLabel(note: Note): string {
+  const v = note.verdict ?? "comment";
+  if (!note.auto) return `confirm: ${WORD[v]}`;
+  if (v === "request-changes") return "ready: request changes";
+  if (v === "comment") return "ready: comment";
+  const nits = note.nits ?? 0;
+  return nits ? `ready: approve + ${nits} nit${nits === 1 ? "" : "s"}` : "ready: approve";
+}
+
+/** Where a PR stands: waiting for a review, being reviewed, ready for your decision, or decided, and whether that still holds. */
 export function resolution(e: Entry): Resolution {
-  const { row, note } = e;
+  const { row, note, item, job } = e;
   const me = row?.me ?? null;
   if (row && row.state !== "OPEN")
     return { status: "done", label: `${row.state.toLowerCase()}${me ? ` · ${STATE_SHORT[me.state]}` : ""}`, colour: A.dim, detail: `${row.state === "MERGED" ? "Merged" : "Closed"}. ${me ? `You ${STATE_WORD[me.state]}.` : "You did not review it."}` };
-  // A proposal newer than your last posted review is still waiting for your confirmation.
-  if (note?.state === "proposed" && (!me || me.at < note.at))
-    return { status: "confirm", label: `confirm: ${WORD[note.verdict ?? "comment"]}`, colour: A.amber, detail: "Proposed by the review session. Nothing is posted until you confirm it there." };
+  const head = item?.headOid ?? row?.headOid;
+  // A review of an older commit says nothing about the PR as it is now.
+  const current = !note?.head || !head || note.head === head;
+  // A review that started after the last proposal replaces it.
+  if (job?.state === "running" && (!note || job.started > note.at))
+    return { status: "reviewing", label: "reviewing…", colour: A.blue, detail: `A review has been running for ${core.ago(job.started)}. It posts nothing.` };
+  // A proposal newer than your last posted review is still waiting for your decision.
+  if (note?.state === "proposed" && current && (!me || me.at < note.at))
+    return { status: "confirm", label: proposalLabel(note), colour: A.amber, detail: note.auto ? "The review is done and nothing has been posted. Press enter to choose what to post." : "Proposed by a review session. Nothing is posted until you confirm it there." };
+  if (job?.state === "failed" && item && job.head === item.headOid && !(note && current))
+    return { status: "failed", label: "review failed", colour: A.red, detail: job.error ?? "The review did not finish." };
+  if (item && !(note && current)) {
+    const stale = !!note?.head && !current;
+    return { status: "queued", label: `${stale ? "head moved: " : ""}queued${reviewer.autoOn() ? "" : " (auto off)"}`, colour: A.blue, detail: reviewer.autoOn() ? "Waiting for a review slot." : "Auto-review is off: press enter to review it now, or ctrl-t to turn auto-review on." };
+  }
   if (me) {
     if (!row || me.commit !== row.headOid)
       return { status: "rereview", label: me.state === "CHANGES_REQUESTED" ? "author pushed" : "head moved", colour: A.amber, detail: `There are new commits since you ${STATE_WORD[me.state]}.` };
@@ -232,19 +269,32 @@ function notes(): Map<string, Note> {
   return out;
 }
 
-/** The list: PRs GitHub says you reviewed, plus PRs only a note knows about yet; worst first. */
+/** The list: PRs the queue says need you, PRs GitHub says you reviewed, and PRs only a note knows about yet; worst first. */
 export function entries(): Entry[] {
   const rows = new Map(cachedReviewed().map((r) => [keyOf(r.pr.repo, r.pr.number), r]));
   const all = notes();
+  const queue = new Map(cachedQueue().map((i) => [i.key, i]));
+  const running = reviewer.jobs();
   const list: Entry[] = [];
-  for (const key of new Set([...rows.keys(), ...all.keys()])) {
+  for (const key of new Set([...rows.keys(), ...all.keys(), ...queue.keys()])) {
     const at = parseKey(key);
     if (!at) continue;
     const row = rows.get(key) ?? null;
     const note = all.get(key) ?? null;
-    list.push({ key, ...at, url: row?.pr.url ?? `https://github.com/${at.repo}/pull/${at.number}`, title: row?.pr.title ?? note?.title ?? key, author: row?.author ?? note?.author ?? "?", row, note });
+    const item = queue.get(key) ?? null;
+    list.push({
+      key,
+      ...at,
+      url: row?.pr.url ?? item?.url ?? `https://github.com/${at.repo}/pull/${at.number}`,
+      title: row?.pr.title ?? item?.title ?? note?.title ?? key,
+      author: row?.author ?? item?.author ?? note?.author ?? "?",
+      row,
+      note,
+      item,
+      job: running.get(key) ?? null,
+    });
   }
-  const when = (e: Entry) => (e.row ? Date.parse(e.row.pr.updatedAt) : (e.note?.at ?? 0));
+  const when = (e: Entry) => (e.row ? Date.parse(e.row.pr.updatedAt) : e.item ? Date.parse(e.item.updatedAt) : (e.note?.at ?? 0));
   return list.sort((a, b) => ORDER.indexOf(resolution(a).status) - ORDER.indexOf(resolution(b).status) || when(b) - when(a));
 }
 
@@ -341,6 +391,8 @@ export function refresh(): Fetched {
       db.putSetting("reviews_fetched", String(Date.now()));
       db.putSetting("reviews_error", "");
     } else db.putSetting("reviews_error", r.error);
+    // The queue: new PRs that need you. A failure is kept for the status line and does not fail the rest.
+    if (queueConfigured()) refreshQueue();
     return r;
   } finally {
     db.putSetting("reviews_refreshing", "0");
@@ -353,6 +405,12 @@ export function ensureFresh(force = false) {
   if (!force && young()) return;
   for (let waited = 0; isRefreshing() && waited < 30_000; waited += 200) Bun.sleepSync(200);
   if (!young()) refresh();
+}
+
+/** With auto-review on, starts reviews for the queued PRs that have none yet (a few at a time). */
+export function tickAuto(): string[] {
+  const all = notes();
+  return reviewer.tick(cachedQueue(), (key) => all.get(key) ?? null);
 }
 
 // --- rendering ----------------------------------------------------------------------------------------------------
@@ -388,6 +446,8 @@ export function preview(e: Entry, session?: { name: string; state: string }): st
   lines.push(`${A.dim}${facts.join(" · ")}${A.reset}`, `${A.dim}${e.url}${A.reset}`, "");
   lines.push(`${r.colour}${A.bold}${r.label.toUpperCase()}${A.reset}`, `${A.dim}${r.detail}${A.reset}`);
   if (session) lines.push(`${A.blue}session ${session.name}${A.reset} ${A.dim}(${session.state})${A.reset}`);
+  if (e.job?.state === "failed" && r.status === "failed") lines.push(`${A.dim}ctrl-l shows the log; enter runs the review again.${A.reset}`);
+  if (e.job?.state === "running") lines.push(`${A.dim}ctrl-l shows what it is doing.${A.reset}`);
 
   const me = e.row?.me ?? null;
   const summary = e.note?.summary ?? (me ? firstLine(me.body) : null) ?? e.row?.lead ?? null;
@@ -396,6 +456,13 @@ export function preview(e: Entry, session?: { name: string; state: string }): st
   const found = e.note?.blockers?.length ? e.note.blockers : me ? reviewBlockers(me.body) : [];
   if (found.length) lines.push("", `${A.bold}Blockers from the review${A.reset}`, ...found.map((b) => `  ${A.red}✗${A.reset} ${b}`));
   else if (e.note?.reason && r.status !== "skipped") lines.push("", `${A.bold}Note${A.reset}`, `  ${e.note.reason}`);
+
+  const inline = r.status === "confirm" ? (e.note?.inline ?? []) : [];
+  if (inline.length) {
+    lines.push("", `${A.bold}Drafted inline comments (${inline.length})${A.reset}`);
+    for (const c of inline.slice(0, 12)) lines.push(`  ${c.kind === "blocker" ? A.red + "✗" : A.dim + "·"}${A.reset} ${c.path}:${c.line} ${A.dim}${clip(c.body.replace(/\s+/g, " "), 120)}${A.reset}`);
+    if (inline.length > 12) lines.push(`  ${A.dim}… ${inline.length - 12} more${A.reset}`);
+  }
 
   if (e.row && e.row.state === "OPEN") {
     const merge = mergeBlockers(e.row.pr).filter((b) => b.tag !== "draft");
@@ -421,8 +488,13 @@ export function preview(e: Entry, session?: { name: string; state: string }): st
 function statusLine(refreshing: boolean, hidden: number, all: boolean): string {
   const at = fetchedAt();
   const error = db.getSetting("reviews_error");
+  const qerror = db.getSetting("queue_error");
   const dismissed = all ? "showing the approved ones too (ctrl-r hides them)" : hidden ? `${hidden} approved dismissed (ctrl-a shows them)` : "";
-  return `\t${A.dim}${at ? `updated ${ago(at)} ago` : "not fetched yet"} · last ${DAYS} days${dismissed ? ` · ${dismissed}` : ""}${refreshing ? " · refreshing…" : ""}${A.reset}${error ? ` ${A.red}· last refresh failed: ${error}${A.reset}` : ""}`;
+  const list = entries();
+  const running = list.filter((e) => resolution(e).status === "reviewing").length;
+  const queued = list.filter((e) => resolution(e).status === "queued").length;
+  const auto = queueConfigured() ? `${reviewer.autoOn() ? `${A.green}auto-review ON${A.reset}${A.dim}` : "auto-review OFF"} (ctrl-t)${running ? ` · ${running} reviewing` : ""}${queued ? ` · ${queued} queued` : ""} · ` : "";
+  return `\t${A.dim}${auto}${at ? `updated ${ago(at)} ago` : "not fetched yet"} · last ${DAYS} days${dismissed ? ` · ${dismissed}` : ""}${refreshing ? " · refreshing…" : ""}${A.reset}${error ? ` ${A.red}· last refresh failed: ${error}${A.reset}` : ""}${qerror ? ` ${A.red}· queue: ${qerror}${A.reset}` : ""}`;
 }
 
 /** The entries the board shows: without the dismissed ones unless `all`. */
@@ -450,14 +522,20 @@ function popup() {
   const b = bin();
   return listPopup({
     prompt: "reviews",
-    header: "enter its session (GitHub if none) · ctrl-e review it · ctrl-g run the queue · ctrl-o GitHub · ctrl-a show approved · ctrl-r refresh · esc close",
+    header: "enter act on it (jump / GitHub when there is nothing to act on) · ctrl-t auto-review · ctrl-l log · ctrl-e review session\nctrl-g queue session · ctrl-o GitHub · ctrl-a show approved · ctrl-r refresh · esc close",
     initial: listing(Date.now() - fetchedAt() >= FRESH_MS),
     preview: `${b} reviews preview`,
-    enter: `${b} reviews go`,
+    enter: `${b} reviews enter`,
     open: `${b} reviews open`,
     reload: `${b} reviews list --fzf`,
     reloadForce: `${b} reviews list --fzf --force`,
-    binds: [`ctrl-e:become(${b} reviews review {1})`, `ctrl-g:become(${b} standing review-queue)`, `ctrl-a:reload-sync(${b} reviews list --fzf --cached --all)`],
+    binds: [
+      `ctrl-e:become(${b} reviews review {1})`,
+      `ctrl-g:become(${b} standing review-queue)`,
+      `ctrl-a:reload-sync(${b} reviews list --fzf --cached --all)`,
+      `ctrl-t:execute-silent(${b} reviews auto toggle)+reload-sync(${b} reviews list --fzf --cached)`,
+      `ctrl-l:execute(${b} reviews log {1})`,
+    ],
   });
 }
 
@@ -554,8 +632,67 @@ export async function reviews(args: string[]) {
       return popup();
     case "note":
       return note(rest);
+    case "queue": {
+      const r = refreshQueue();
+      if (!r.ok) {
+        console.error(r.error);
+        process.exit(1);
+      }
+      console.log(`${A.bold}needs your review (${r.found.needs.length})${A.reset}`);
+      for (const c of r.found.needs) console.log(`  ${pad(refOf(c), 26)} ${pad(clip(c.author, 18), 18)} ${c.title}`);
+      console.log(`${A.bold}skipped (${r.found.skipped.length})${A.reset}`);
+      for (const s of r.found.skipped) console.log(`  ${A.dim}${pad(refOf(s.candidate), 26)} ${pad(clip(s.candidate.author, 18), 18)} ${s.reason}${A.reset}`);
+      return;
+    }
+    case "work": {
+      const item = cachedQueue().find((i) => i.key === rest[0]) ?? reviewer.jobs().get(rest[0] ?? "")?.item;
+      if (!item) {
+        console.error(`${rest[0] ?? "(none)"} is not in the queue (carriot reviews queue)`);
+        process.exit(1);
+      }
+      const r = await reviewer.work(item);
+      // This slot is free: start the next queued review, if auto-review is on.
+      tickAuto();
+      if (!r.ok) {
+        console.error(r.error);
+        process.exit(1);
+      }
+      return console.log(JSON.stringify(r.note, null, 2));
+    }
+    case "auto": {
+      const before = reviewer.autoOn();
+      if (rest[0] === "on" || rest[0] === "off") reviewer.setAuto(rest[0] === "on");
+      else if (rest[0] === "toggle") reviewer.setAuto(!before);
+      // Turning it on starts the first reviews at once; just asking does nothing.
+      if (reviewer.autoOn() && !before) tickAuto();
+      return console.log(`auto-review is ${reviewer.autoOn() ? "on" : "off"} (up to ${reviewer.CONCURRENCY} at a time)`);
+    }
+    case "log": {
+      const file = reviewer.logPath(rest[0] ?? "");
+      if (!existsSync(file)) return console.log("No log for that PR yet.");
+      Bun.spawnSync(["less", "-R", "+G", file], { stdin: "inherit", stdout: "inherit", stderr: "inherit" });
+      return;
+    }
+    case "enter": {
+      const e = lookup(rest[0]);
+      if (!e) return;
+      const status = resolution(e).status;
+      if (status === "confirm") {
+        await act(e);
+        return popup();
+      }
+      if (status === "queued" || status === "failed") {
+        reviewer.startJob(itemOf(e));
+        return popup();
+      }
+      if (status === "reviewing") return popup();
+      return jumpOrStart(e, false);
+    }
     case "list": {
-      if (!rest.includes("--cached")) ensureFresh(rest.includes("--force"));
+      if (!rest.includes("--cached")) {
+        ensureFresh(rest.includes("--force"));
+        tickAuto();
+      }
       const all = rest.includes("--all");
       if (rest.includes("--json")) return console.log(JSON.stringify(visible(all).map((e) => ({ ...e, resolution: resolution(e), dismissed: isDismissed(e) })), null, 2));
       if (rest.includes("--fzf")) return console.log(listing(false, all));

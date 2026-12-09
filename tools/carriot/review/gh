@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# `gh` for unattended reviews: it reads GitHub and never writes it. carriot puts this first on the PATH of the headless
+# Claude that reviews a PR, so a review that goes wrong (or a prompt that talks it into posting) still cannot post,
+# approve, comment, merge or close anything. The real gh is $CARRIOT_REAL_GH.
+real="${CARRIOT_REAL_GH:?CARRIOT_REAL_GH is not set}"
+
+deny() {
+  echo "gh: '$*' is blocked in an unattended review; it may only read GitHub" >&2
+  exit 126
+}
+
+args=("$@")
+sub="${1:-}"
+sub2="${2:-}"
+
+case "$sub" in
+  pr) case "$sub2" in view | diff | list | checks | status) ;; *) deny "$sub $sub2" ;; esac ;;
+  issue) case "$sub2" in view | list | status) ;; *) deny "$sub $sub2" ;; esac ;;
+  repo) case "$sub2" in view | list) ;; *) deny "$sub $sub2" ;; esac ;;
+  run) case "$sub2" in view | list) ;; *) deny "$sub $sub2" ;; esac ;;
+  release) case "$sub2" in view | list) ;; *) deny "$sub $sub2" ;; esac ;;
+  auth) [[ "$sub2" == "status" ]] || deny "$sub $sub2" ;;
+  search | version | --version | help | --help | "") ;;
+  api)
+    method=""
+    fields=0
+    graphql=0
+    for ((i = 1; i < ${#args[@]}; i++)); do
+      a="${args[i]}"
+      case "$a" in
+        -X | --method) method="${args[i + 1]:-}" ;;
+        --method=*) method="${a#--method=}" ;;
+        -X?*) method="${a#-X}" ;;
+        --input | --input=*) fields=1 ;;
+        -f | -F | --field | --raw-field | -f?* | -F?* | --field=* | --raw-field=*) fields=1 ;;
+        graphql) graphql=1 ;;
+      esac
+    done
+    if ((graphql)); then
+      # Queries are fine (they travel as POST); a mutation is not.
+      for a in "${args[@]}"; do
+        shopt -s nocasematch
+        [[ "$a" == *mutation* ]] && deny "api graphql (mutation)"
+        shopt -u nocasematch
+        # A query read from a file or a body cannot be checked, so it is not allowed.
+        [[ "$a" == query=@* || "$a" == --input || "$a" == --input=* ]] && deny "api graphql (query from a file)"
+      done
+    else
+      # Like gh: no method means GET, unless there are fields or an input body, which makes it a POST.
+      [[ -z "$method" ]] && { ((fields)) && method=POST || method=GET; }
+      shopt -s nocasematch
+      [[ "$method" == GET ]] || deny "api -X $method"
+      shopt -u nocasematch
+    fi
+    ;;
+  *) deny "$sub" ;;
+esac
+
+exec "$real" "$@"

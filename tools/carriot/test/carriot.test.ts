@@ -1311,3 +1311,315 @@ describe("review board dismissal", () => {
     expect(mine(true)).toEqual([21, 22, 23]);
   });
 });
+
+describe("review queue discovery", () => {
+  const q = () => import("../src/queue");
+  const SEARCH = "is:open is:pr -team-review-requested:acme/skip (team-review-requested:acme/a OR team-review-requested:acme/b OR review-requested:@me) -author:bot -author:@me";
+
+  test("a search with an OR group becomes one query per alternative, without parentheses, with @me replaced", async () => {
+    const { expandQuery } = await q();
+    const out = expandQuery(SEARCH, "miguel");
+    expect(out).toEqual([
+      "is:open is:pr -team-review-requested:acme/skip team-review-requested:acme/a -author:bot -author:miguel",
+      "is:open is:pr -team-review-requested:acme/skip team-review-requested:acme/b -author:bot -author:miguel",
+      "is:open is:pr -team-review-requested:acme/skip review-requested:miguel -author:bot -author:miguel",
+    ]);
+    expect(expandQuery("is:pr author:@me", "m")).toEqual(["is:pr author:m"]);
+    expect(expandQuery("(a OR b) (c OR d)", "m")).toEqual(["a c", "a d", "b c", "b d"]);
+  });
+
+  test("the teams that put a PR in the queue are the positive team requests of the search", async () => {
+    const { teamsOf, parseConfig } = await q();
+    expect(teamsOf(SEARCH)).toEqual(["acme/a", "acme/b"]);
+    const c = parseConfig(JSON.stringify({ url: `https://github.com/pulls/search?q=${encodeURIComponent(SEARCH)}`, ignoreAuthors: ["Renovate[bot]"] }));
+    expect(c.query).toBe(SEARCH);
+    expect(c.teams).toEqual(["acme/a", "acme/b"]);
+    expect(c.ignoreAuthors).toEqual(["renovate[bot]"]);
+    expect(() => parseConfig("{}")).toThrow("needs a url");
+    expect(() => parseConfig("[")).toThrow("not valid JSON");
+  });
+
+  const cfg = async (over: Record<string, unknown> = {}) => (await q()).parseConfig(JSON.stringify({ query: SEARCH, ...over }));
+  const cand = (over: Record<string, unknown> = {}) => ({
+    key: "acme/api#1", repo: "acme/api", number: 1, url: "u", title: "t", author: "alice", authorIsBot: false, headOid: "h1", updatedAt: "2026-12-01T00:00:00Z",
+    requestedTeams: ["acme/a"], reviews: [], openThreads: [], ...over,
+  }) as any;
+  const review = (login: string, state: string, commit: string | null = "h1") => ({ login, isBot: false, state, commit, at: 1 });
+
+  test("a PR nobody has dealt with needs you", async () => {
+    const { judge } = await q();
+    expect(judge(cand(), await cfg(), "me")).toEqual({ needs: true });
+  });
+
+  test("automation authors are skipped, by part of the login", async () => {
+    const { judge } = await q();
+    expect(judge(cand({ author: "acme-renovate[bot]" }), await cfg(), "me")).toEqual({ needs: false, reason: "automation" });
+    expect(judge(cand({ author: "someone" }), await cfg({ ignoreAuthors: ["release-ops"] }), "me")).toEqual({ needs: true });
+    expect(judge(cand({ author: "acme-release-ops" }), await cfg({ ignoreAuthors: ["release-ops"] }), "me")).toMatchObject({ needs: false });
+  });
+
+  test("a PR already decided on its current head is skipped; one decided on an older head is not", async () => {
+    const { judge } = await q();
+    const c = await cfg();
+    expect(judge(cand({ reviews: [review("me", "APPROVED")] }), c, "me")).toMatchObject({ needs: false, reason: expect.stringContaining("you approved") });
+    expect(judge(cand({ reviews: [review("me", "APPROVED", "old")] }), c, "me")).toEqual({ needs: true });
+    // The author's own review does not count, and a teammate's counts only on the current head.
+    expect(judge(cand({ reviews: [review("alice", "APPROVED")] }), c, "me")).toEqual({ needs: true });
+    expect(judge(cand({ requestedTeams: [], reviews: [review("bob", "CHANGES_REQUESTED")] }), c, "me")).toMatchObject({ needs: false, reason: "@bob already requested changes" });
+  });
+
+  test("while a team is still asked, only a member's verdict clears the PR", async () => {
+    const { judge } = await q();
+    const c = await cfg();
+    const members = (t: string) => (t === "acme/a" ? ["bob"] : []);
+    expect(judge(cand({ reviews: [review("carol", "APPROVED")] }), c, "me", members)).toEqual({ needs: true });
+    expect(judge(cand({ reviews: [review("bob", "APPROVED")] }), c, "me", members)).toMatchObject({ needs: false, reason: "@bob already approved" });
+  });
+
+  test("your own comment without news from the author means waiting on the author", async () => {
+    const { judge } = await q();
+    const c = await cfg();
+    expect(judge(cand({ reviews: [review("me", "COMMENTED")] }), c, "me")).toEqual({ needs: false, reason: "waiting on the author" });
+    expect(judge(cand({ reviews: [review("me", "COMMENTED", "old")] }), c, "me")).toEqual({ needs: true });
+  });
+
+  test("open bot findings at a serious severity hold a PR back, minor ones do not", async () => {
+    const { judge, botFindings } = await q();
+    const c = await cfg({ findingBots: { specterv2: ["Critical", "High", "Medium"], coderabbitai: ["Critical", "Major"] } });
+    const thread = (login: string, body: string) => ({ login, body });
+    const medium = cand({ openThreads: [thread("specterv2", "**Medium** token is logged"), thread("specterv2", "**Low** naming")] });
+    expect(botFindings(medium, c.findingBots)).toBe(1);
+    expect(judge(medium, c, "me")).toEqual({ needs: false, reason: "1 open bot finding" });
+    expect(judge(cand({ openThreads: [thread("coderabbitai", "_⚠️ Potential issue_ | _🟠 Major_ off by one")] }), c, "me")).toMatchObject({ needs: false });
+    expect(judge(cand({ openThreads: [thread("coderabbitai", "🟡 Minor typo"), thread("someone", "Critical thing")] }), c, "me")).toEqual({ needs: true });
+  });
+
+  test("a search result becomes a candidate: latest decisive review per person, unresolved threads only", async () => {
+    const { toCandidate } = await q();
+    const c = toCandidate({
+      id: "x", number: 5, url: "u", title: "t", state: "OPEN", headRefOid: "h", updatedAt: "2026-12-01T00:00:00Z",
+      repository: { nameWithOwner: "acme/api" }, author: { login: "alice", __typename: "User" },
+      reviewRequests: { nodes: [{ requestedReviewer: { __typename: "Team", slug: "a", organization: { login: "acme" } } }, { requestedReviewer: { __typename: "User" } }] },
+      reviews: { nodes: [
+        { author: { login: "bob", __typename: "User" }, state: "APPROVED", submittedAt: "2026-12-01T10:00:00Z", commit: { oid: "h" } },
+        { author: { login: "bob", __typename: "User" }, state: "COMMENTED", submittedAt: "2026-12-01T11:00:00Z", commit: { oid: "h" } },
+      ] },
+      reviewThreads: { nodes: [{ isResolved: false, comments: { nodes: [{ author: { login: "specterv2" }, body: "**High** x" }] } }, { isResolved: true, comments: { nodes: [] } }] },
+    });
+    expect(c.key).toBe("acme/api#5");
+    expect(c.requestedTeams).toEqual(["acme/a"]);
+    expect(c.reviews).toHaveLength(1);
+    expect(c.reviews[0]).toMatchObject({ login: "bob", state: "APPROVED" });
+    expect(c.openThreads).toEqual([{ login: "specterv2", body: "**High** x" }]);
+  });
+});
+
+describe("unattended reviews", () => {
+  const r = () => import("../src/reviewer");
+  const item = { key: "acme/api#1", repo: "acme/api", number: 1, url: "u", title: "t", author: "alice", headOid: "h1", updatedAt: "2026-12-01T00:00:00Z" };
+  const block = (o: unknown) => `I looked.\n<carriot-review>\n${JSON.stringify(o)}\n</carriot-review>`;
+
+  test("the result block is read, validated and cleaned", async () => {
+    const { parseResult } = await r();
+    const ok = parseResult(block({ verdict: "approve-nits", summary: " Adds x. ", blockers: [], inline: [{ path: "./a.ts", line: 3, kind: "nitpick", body: " rename " }, { path: "b.ts", line: 0, kind: "nitpick", body: "bad line" }, { path: "c.ts", line: 4, body: "" }], head: "h1" }));
+    expect(ok).toMatchObject({ verdict: "approve-nits", summary: "Adds x.", head: "h1" });
+    expect(ok?.inline).toEqual([{ path: "a.ts", line: 3, kind: "nitpick", body: "rename" }]);
+    expect(parseResult("```json\n" + block({ verdict: "approve", summary: "ok" }) + "\n```")?.verdict).toBe("approve");
+    expect(parseResult(block({ verdict: "approve", summary: "first" }) + block({ verdict: "request-changes", summary: "last", blockers: ["b"] }))?.verdict).toBe("request-changes");
+  });
+
+  test("a result that cannot be acted on is rejected", async () => {
+    const { parseResult } = await r();
+    expect(parseResult("no block at all")).toBeNull();
+    expect(parseResult("<carriot-review>{not json</carriot-review>")).toBeNull();
+    expect(parseResult(block({ verdict: "maybe", summary: "x" }))).toBeNull();
+    expect(parseResult(block({ verdict: "approve" }))).toBeNull();
+    expect(parseResult(block({ verdict: "request-changes", summary: "x", blockers: [], inline: [{ path: "a", line: 1, kind: "nitpick", body: "n" }] }))).toBeNull();
+    expect(parseResult(block({ verdict: "request-changes", summary: "x", blockers: ["real problem"] }))?.blockers).toEqual(["real problem"]);
+  });
+
+  test("a result becomes a proposal with its nitpicks counted", async () => {
+    const { toNote, parseResult } = await r();
+    const nits = parseResult(block({ verdict: "approve-nits", summary: "s", inline: [{ path: "a", line: 1, kind: "nitpick", body: "n" }, { path: "a", line: 2, kind: "nitpick", body: "m" }] }))!;
+    expect(toNote(item, nits, "h1", 5)).toMatchObject({ state: "proposed", verdict: "approve", nits: 2, head: "h1", auto: true, at: 5, title: "t", author: "alice" });
+    const changes = parseResult(block({ verdict: "request-changes", summary: "s", blockers: ["b"] }))!;
+    expect(toNote(item, changes, "h1")).toMatchObject({ verdict: "request-changes", nits: 0, blockers: ["b"] });
+    expect(toNote(item, parseResult(block({ verdict: "approve", summary: "s" }))!, "h1").nits).toBe(0);
+  });
+
+  test("a PR is reviewed again only when nothing current is recorded for its head", async () => {
+    const { wantsReview } = await r();
+    const note = (o: Record<string, unknown>) => ({ state: "proposed", at: 1, ...o }) as any;
+    const job = (o: Record<string, unknown>) => ({ head: "h1", state: "failed", started: 1, attempts: 1, ...o }) as any;
+    expect(wantsReview(item, null, undefined)).toBe(true);
+    expect(wantsReview(item, note({ head: "h1" }), undefined)).toBe(false);
+    expect(wantsReview(item, note({}), undefined)).toBe(false);
+    expect(wantsReview(item, note({ head: "old" }), undefined)).toBe(true);
+    expect(wantsReview(item, null, job({ state: "running" }))).toBe(false);
+    expect(wantsReview(item, null, job({ state: "failed", attempts: 1 }))).toBe(true);
+    expect(wantsReview(item, null, job({ state: "failed", attempts: 2 }))).toBe(false);
+    expect(wantsReview(item, null, job({ state: "failed", attempts: 2, head: "old" }))).toBe(true);
+  });
+
+  test("auto-review starts the PRs that waited longest, up to the limit, and only when it is on", async () => {
+    const { tick, setAuto, CONCURRENCY } = await r();
+    const items = [3, 1, 2, 4].map((n) => ({ ...item, key: `acme/api#${n}`, number: n, updatedAt: `2026-12-0${n}T00:00:00Z` }));
+    const started: string[] = [];
+    setAuto(false);
+    expect(tick(items, () => null, (i) => started.push(i.key))).toEqual([]);
+    setAuto(true);
+    const out = tick(items, () => null, (i) => started.push(i.key));
+    expect(out).toEqual(["acme/api#1", "acme/api#2", "acme/api#3", "acme/api#4"].slice(0, CONCURRENCY));
+    setAuto(false);
+  });
+
+  test("a job whose process is gone counts as failed", async () => {
+    const { jobs } = await r();
+    db.putReviewJob("acme/api#77", JSON.stringify({ head: "h", state: "running", pid: 2_147_000_000, started: 1, attempts: 1 }));
+    expect(jobs().get("acme/api#77")).toMatchObject({ state: "failed", error: expect.stringContaining("stopped") });
+  });
+});
+
+describe("posting a review", () => {
+  const p = () => import("../src/review-post");
+  const patch = "@@ -1,3 +10,4 @@ fn\n ctx a\n-removed\n+added b\n+added c\n ctx d\n\\ No newline at end of file\n@@ -40,2 +60,2 @@\n ctx\n+new";
+
+  test("a comment can go on added and context lines of a hunk, not on removed lines or outside", async () => {
+    const { rightLines } = await p();
+    expect([...rightLines(patch)].sort((a, b) => a - b)).toEqual([10, 11, 12, 13, 60, 61]);
+    expect(rightLines(null).size).toBe(0);
+  });
+
+  const note = (o: Record<string, unknown> = {}) => ({
+    state: "proposed", at: 1, summary: "Adds x.", head: "h1", blockers: ["Missing auth check"],
+    inline: [
+      { path: "a.ts", line: 11, kind: "nitpick", body: "rename this" },
+      { path: "a.ts", line: 99, kind: "nitpick", body: "off the diff" },
+      { path: "b.ts", line: 5, kind: "blocker", body: "no auth here" },
+    ], ...o,
+  }) as any;
+  const anchors = () => new Map([["a.ts", new Set([10, 11, 12])], ["b.ts", new Set([5])]]);
+
+  test("approving silently posts no text and no comments, and says what it leaves out", async () => {
+    const { buildPayload } = await p();
+    const out = buildPayload("approve-silent", note(), anchors());
+    expect(out).toMatchObject({ event: "APPROVE", body: "", comments: [], folded: 0 });
+    expect(out.leftOut).toEqual(["Missing auth check", "b.ts:5 no auth here"]);
+  });
+
+  test("approving with nitpicks posts the nitpicks, folds the ones off the diff into the text, and leaves the blockers out", async () => {
+    const { buildPayload, ROBOT } = await p();
+    const out = buildPayload("approve-nits", note(), anchors());
+    expect(out.event).toBe("APPROVE");
+    expect(out.comments).toEqual([{ path: "a.ts", line: 11, side: "RIGHT", body: `${ROBOT} nitpick: rename this` }]);
+    expect(out.body).toBe(`${ROBOT} Adds x.\n\n- \`a.ts:99\` nitpick: off the diff`);
+    expect(out.folded).toBe(1);
+    expect(out.leftOut).toContain("Missing auth check");
+  });
+
+  test("requesting changes posts everything, blockers plain and nitpicks prefixed, in one review", async () => {
+    const { buildPayload, ROBOT } = await p();
+    const out = buildPayload("request-changes", note(), anchors());
+    expect(out.event).toBe("REQUEST_CHANGES");
+    expect(out.comments.map((c) => c.body)).toEqual([`${ROBOT} nitpick: rename this`, `${ROBOT} no auth here`]);
+    expect(out.body).toContain("**Blockers:**\n- Missing auth check");
+    expect(out.body).toContain("`a.ts:99` nitpick: off the diff");
+    expect(out.leftOut).toEqual([]);
+  });
+
+  test("a review text is never prefixed twice, and a missing summary falls back to a plain sentence", async () => {
+    const { buildPayload, ROBOT } = await p();
+    expect(buildPayload("approve-nits", note({ summary: undefined, body: `${ROBOT} Already prefixed.` }), anchors()).body.startsWith(`${ROBOT} Already prefixed.`)).toBe(true);
+    expect(buildPayload("approve-nits", note({ summary: undefined, body: undefined, inline: [] }), anchors()).body).toBe(`${ROBOT} Approved, with a few non-blocking notes.`);
+    expect(buildPayload("request-changes", note({ summary: undefined, body: undefined, blockers: [], inline: [] }), anchors()).body).toBe(`${ROBOT} Changes requested.`);
+  });
+
+  test("the choices are labelled with what they carry, and described in full for the confirmation", async () => {
+    const { buildPayload, label, describe } = await p();
+    const n = note();
+    expect(label("approve-silent", buildPayload("approve-silent", n, anchors()))).toBe("Approve silently");
+    expect(label("approve-nits", buildPayload("approve-nits", n, anchors()))).toBe("Approve with 2 nitpicks");
+    expect(label("request-changes", buildPayload("request-changes", n, anchors()))).toBe("Request changes (3 comments)");
+    const text = describe("approve-nits", buildPayload("approve-nits", n, anchors()), "api#1");
+    expect(text).toContain("APPROVE api#1");
+    expect(text).toContain("a.ts:11");
+    expect(text).toContain("Not posted by this choice (2)");
+    expect(describe("approve-silent", buildPayload("approve-silent", n, anchors()), "api#1")).toContain("no text at all");
+  });
+
+  test("dismissing a proposal records it as skipped and posting records it as posted", async () => {
+    const { dismiss, recordPosted } = await p();
+    db.putReviewNote("acme/api#31", JSON.stringify(note()));
+    dismiss("acme/api#31");
+    expect(JSON.parse(db.getReviewNote("acme/api#31")!)).toMatchObject({ state: "skipped", verdict: "skip", summary: "Adds x." });
+    recordPosted("acme/api#31", "request-changes");
+    expect(JSON.parse(db.getReviewNote("acme/api#31")!)).toMatchObject({ state: "posted", verdict: "request-changes" });
+  });
+});
+
+describe("review board states for the queue", () => {
+  const mod = () => import("../src/reviews");
+  const item = { key: "acme/api#8", repo: "acme/api", number: 8, url: "u", title: "t", author: "alice", headOid: "h1", updatedAt: "2026-12-01T00:00:00Z" };
+  const e = (o: Record<string, unknown>) => ({ key: item.key, repo: "acme/api", number: 8, url: "u", title: "t", author: "alice", row: null, note: null, item, job: null, ...o }) as any;
+  const status = async (x: unknown) => (await mod()).resolution(x as any).status as string;
+
+  test("a PR from the queue is queued, being reviewed, failed or ready", async () => {
+    expect(await status(e({}))).toBe("queued");
+    expect(await status(e({ job: { state: "running", started: Date.now(), head: "h1", attempts: 1 } }))).toBe("reviewing");
+    expect(await status(e({ job: { state: "failed", started: 1, head: "h1", attempts: 1, error: "boom" } }))).toBe("failed");
+    const ready = e({ note: { state: "proposed", verdict: "approve", nits: 2, auto: true, head: "h1", at: 5 } });
+    expect(await status(ready)).toBe("confirm");
+    expect((await mod()).resolution(ready).label).toBe("ready: approve + 2 nits");
+  });
+
+  test("a proposal for an older head is queued again, and a newer running review replaces a proposal", async () => {
+    const { resolution } = await mod();
+    const old = e({ note: { state: "proposed", verdict: "approve", auto: true, head: "old", at: 5 } });
+    expect(resolution(old).status).toBe("queued");
+    expect(resolution(old).label).toContain("head moved");
+    const again = e({ note: { state: "proposed", verdict: "approve", auto: true, head: "h1", at: 5 }, job: { state: "running", started: 10, head: "h1", attempts: 2 } });
+    expect(resolution(again).status).toBe("reviewing");
+  });
+
+  test("ready proposals come before everything else on the board", async () => {
+    const { resolution } = await mod();
+    expect(resolution(e({ note: { state: "proposed", verdict: "request-changes", auto: true, head: "h1", at: 5 } })).label).toBe("ready: request changes");
+    expect(resolution(e({ note: { state: "proposed", verdict: "approve", auto: false, head: "h1", at: 5 } })).label).toBe("confirm: approve");
+    expect(resolution(e({ note: { state: "skipped", reason: "dismissed", head: "h1", at: 5 } })).status).toBe("skipped");
+  });
+});
+
+describe("the read-only gh for unattended reviews", () => {
+  const guard = join(import.meta.dir, "../review/gh");
+  const fake = join(dir, "realgh");
+  writeFileSync(fake, '#!/bin/sh\necho "REAL: $*"\n', { mode: 0o755 });
+  const run = (...args: string[]) => {
+    const p = Bun.spawnSync([guard, ...args], { env: { ...process.env, CARRIOT_REAL_GH: fake }, stdout: "pipe", stderr: "pipe" });
+    return { code: p.exitCode, out: p.stdout.toString().trim(), err: p.stderr.toString().trim() };
+  };
+
+  test("reads go through to the real gh", () => {
+    for (const args of [["pr", "view", "1", "--json", "title"], ["pr", "diff", "1"], ["api", "repos/o/r/pulls/1/files", "--paginate"], ["api", "-X", "GET", "search/issues", "-f", "q=x"], ["api", "graphql", "-f", "query=query { viewer { login } }"], ["search", "prs", "x"], ["auth", "status"]])
+      expect(run(...args)).toMatchObject({ code: 0, out: `REAL: ${args.join(" ")}` });
+  });
+
+  test("anything that would write is refused and never reaches the real gh", () => {
+    const writes = [
+      ["pr", "review", "1", "--approve"], ["pr", "comment", "1", "-b", "x"], ["pr", "merge", "1"], ["pr", "close", "1"], ["pr", "edit", "1"], ["issue", "comment", "1"],
+      ["api", "-X", "POST", "repos/o/r/pulls/1/reviews"], ["api", "repos/o/r/pulls/1/reviews", "-f", "body=x"], ["api", "repos/o/r/pulls/1/reviews", "--input", "-"],
+      ["api", "-XPOST", "repos/o/r"], ["api", "--method=PATCH", "repos/o/r"], ["api", "--method", "delete", "repos/o/r/x"], ["api", "-X", "put", "repos/o/r"],
+      ["api", "graphql", "-f", "query=mutation { x }"], ["api", "graphql", "-f", "query=MUTATION { x }"], ["api", "graphql", "-F", "query=@/tmp/q.graphql"], ["api", "graphql", "--input", "-"],
+      ["repo", "delete", "o/r"], ["secret", "set", "X"], ["workflow", "run", "x"], ["extension", "install", "x"],
+    ];
+    for (const args of writes) {
+      const r = run(...args);
+      expect(r.code).toBe(126);
+      expect(r.out).toBe("");
+    }
+  });
+
+  test("it refuses to run without knowing the real gh", () => {
+    const p = Bun.spawnSync([guard, "pr", "view", "1"], { env: { ...process.env, CARRIOT_REAL_GH: "" }, stdout: "pipe", stderr: "pipe" });
+    expect(p.exitCode).not.toBe(0);
+  });
+});

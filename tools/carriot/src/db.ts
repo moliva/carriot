@@ -75,6 +75,14 @@ CREATE TABLE IF NOT EXISTS reviewed_prs (
   key TEXT PRIMARY KEY,
   data TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS review_queue (
+  key TEXT PRIMARY KEY,
+  data TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS review_jobs (
+  key TEXT PRIMARY KEY,
+  data TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS review_notes (
   key TEXT PRIMARY KEY,
   data TEXT NOT NULL,
@@ -417,6 +425,33 @@ export function putReviewedPrs(rows: { key: string; data: string }[]) {
     const insert = d.query("INSERT INTO reviewed_prs (key, data) VALUES (?, ?)");
     for (const r of rows) insert.run(r.key, r.data);
   })();
+}
+
+/** PRs the saved search says need your review, as the last discovery found them. */
+export function getReviewQueue(): string[] {
+  return open().query<{ data: string }, []>("SELECT data FROM review_queue").all().map((r) => r.data);
+}
+
+export function putReviewQueue(rows: { key: string; data: string }[]) {
+  const d = open();
+  d.transaction(() => {
+    d.query("DELETE FROM review_queue").run();
+    const insert = d.query("INSERT INTO review_queue (key, data) VALUES (?, ?)");
+    for (const r of rows) insert.run(r.key, r.data);
+  })();
+}
+
+/** The state of the unattended review of a PR: queued, running, done or failed. */
+export function getReviewJobs(): { key: string; data: string }[] {
+  return open().query<{ key: string; data: string }, []>("SELECT key, data FROM review_jobs").all();
+}
+
+export function getReviewJob(key: string): string | null {
+  return open().query<{ data: string }, [string]>("SELECT data FROM review_jobs WHERE key = ?").get(key)?.data ?? null;
+}
+
+export function putReviewJob(key: string, data: string) {
+  open().query("INSERT INTO review_jobs (key, data) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET data = excluded.data").run(key, data);
 }
 
 /** What a review session recorded about a PR (`carriot reviews note`), newer than `since`. */

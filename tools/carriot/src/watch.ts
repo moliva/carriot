@@ -93,7 +93,9 @@ export async function watch() {
     }
     // And for the PRs you reviewed (`carriot reviews`).
     try {
-      (await import("./reviews")).ensureFresh();
+      const reviews = await import("./reviews");
+      reviews.ensureFresh();
+      reviews.tickAuto();
     } catch (err) {
       core.logError(err);
     }

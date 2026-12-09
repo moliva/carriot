@@ -66,7 +66,7 @@ ${c.bold}TMUX${c.reset}  ${c.dim}(prefix = C-a)${c.reset}
   prefix S          scout popup from anywhere; again from the scout: hide it (it keeps running)
   prefix Q          review-queue standing session (open or focus; again: go back)
   prefix W          triggering monitors popup (refreshes by itself)
-  prefix B          review board: the PRs you reviewed, your verdict and what is left (popup)
+  prefix B          review board: new PRs to review, the reviews carriot ran, act on them (popup)
   prefix G          this cheatsheet
 
 ${c.bold}WEZTERM${c.reset}  ${c.dim}(no prefix needed)${c.reset}
@@ -99,7 +99,7 @@ ${c.bold}REINS${c.reset}  ${c.dim}carriot reins${c.reset}
   w                 write-up of the last 24h for your team (copied to the clipboard; also carriot writeup)
   S                 scout popup for follow-up questions (prefix S or prefix d hides it); c ends it (or prefix X / /exit inside it)
   P                 your open PRs popup (see below)    M   triggering monitors popup
-  B                 review board popup (PRs you reviewed)
+  B                 review board popup (review queue)
 
 ${c.bold}PULL REQUESTS POPUP${c.reset}  ${c.dim}carriot mine${c.reset}
   enter             jump to the session on that PR (opens it on GitHub when none)
@@ -107,8 +107,11 @@ ${c.bold}PULL REQUESTS POPUP${c.reset}  ${c.dim}carriot mine${c.reset}
   blockers          conflict · ci✗ failing checks · changes · threads (unresolved) · specter✗ · review · behind
 
 ${c.bold}REVIEW BOARD POPUP${c.reset}  ${c.dim}carriot reviews${c.reset}
-  enter             jump to the session on that PR (GitHub when none)    ctrl-e  review it in a session
-  ctrl-g            run the review queue (prefix Q)    ctrl-o GitHub    ctrl-r refresh    esc close
+  enter             act on a PR: approve silently / with nitpicks / request changes, after you confirm what would be
+                    posted; a queued PR is reviewed now; otherwise jump to its session (GitHub when none)
+  ctrl-t            auto-review on / off (off to start with)    ctrl-l  the review's log
+  ctrl-e            review it in a session    ctrl-g  the review queue session (prefix Q)
+  ctrl-o            GitHub    ctrl-a  show the approved ones    ctrl-r  refresh    esc  close
 
 ${c.bold}MONITORS POPUP${c.reset}  ${c.dim}carriot monitors${c.reset}
   enter             jump to the session looking into that monitor, or start one (read-only investigation)
