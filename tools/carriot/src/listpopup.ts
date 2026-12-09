@@ -38,6 +38,8 @@ export interface Popup {
   reload: string;
   /** The same, fetching whatever its age. */
   reloadForce: string;
+  /** More `--bind` values, e.g. `ctrl-g:become(…)`. */
+  binds?: string[];
 }
 
 /**
@@ -66,7 +68,10 @@ export function popup(p: Popup): Promise<never> {
       `--bind=enter:become(${p.enter} {1})`,
       `--bind=ctrl-o:execute-silent(${p.open} {1})`,
       `--bind=ctrl-r:reload-sync(${p.reloadForce})`,
-      `--bind=start:reload-sync(${p.reload})`,
+      // Not `start`: a reload then, even a sync one, drops the list piped in before it is drawn. `load` comes once that list
+      // is in; it unbinds itself so the reload's own load does not start another.
+      `--bind=load:unbind(load)+reload-sync(${p.reload})`,
+      ...(p.binds ?? []).map((b) => `--bind=${b}`),
     ],
     { stdin: "pipe", stdout: "inherit", stderr: "inherit" },
   );
