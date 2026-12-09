@@ -169,13 +169,15 @@ A row shows the resolution, the PR, its author, Specter's score and what still b
 | `author pushed` / `head moved` | new commits since you requested changes / approved: it needs another look |
 | `changes requested` | your request still stands on the current commit: waiting on the author |
 | `commented` | you commented without a verdict |
-| `approved` | approved on the current commit, waiting to merge |
+| `approved` | approved on the current commit, waiting to merge (dismissed from the board) |
 | `skipped` | the review session skipped it (open bot findings, waiting on the author, duplicate), with its reason |
-| `merged · approved`, `closed · changes` | finished, with what you decided |
+| `merged · changes`, `closed · commented` | finished, with what you decided (`merged · approved` is dismissed) |
+
+**Dismissed:** a PR you approved needs nothing more from you, so it is left off the board, open or merged; the header says how many, and `ctrl-a` shows them for a look (`ctrl-r` hides them again, and `carriot reviews list --all` prints them). A head that moves after your approval brings the PR back as `head moved`.
 
 **Where it comes from:** GitHub for everything it knows (your latest decisive review, whether the head moved since, the PR's checks, threads, conflicts and Specter, which PRs you reviewed: your own are left out), kept in carriot's database and refreshed by the watcher like the PR and monitor lists. What GitHub cannot know yet comes from notes the review-queue skill records with `carriot reviews note <owner/repo#N | PR link> --state proposed|posted|skipped --verdict … --summary … --blocker … --reason …` (see "Recording in carriot" in the skill): a verdict proposed but not posted, a PR skipped and why. A noted PR shows at once, before GitHub has been asked; fields you leave out keep their value. Notes older than the window drop out.
 
-**Keys:** enter jumps to the session working on that PR (matched like the PR list) and opens it on GitHub when there is none; ctrl-e starts a `/review-pr` session for it (or jumps to one); ctrl-g runs the review queue; ctrl-o opens it on GitHub; ctrl-r refreshes; esc closes.
+**Keys:** enter jumps to the session working on that PR (matched like the PR list) and opens it on GitHub when there is none; ctrl-e starts a `/review-pr` session for it (or jumps to one); ctrl-g runs the review queue; ctrl-o opens it on GitHub; ctrl-a shows the approved ones; ctrl-r refreshes; esc closes.
 
 ## Open pull requests
 

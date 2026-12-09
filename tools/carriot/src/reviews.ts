@@ -199,6 +199,15 @@ export function resolution(e: Entry): Resolution {
   return { status: "skipped", label: "no verdict", colour: A.dim, detail: "" };
 }
 
+/**
+ * Nothing left for you to do: you approved it on the current head, or it is finished and you had approved it. These
+ * are dismissed from the board (ctrl-a shows them). A head that moved after your approval is not dismissed.
+ */
+export function isDismissed(e: Entry): boolean {
+  const r = resolution(e);
+  return r.status === "approved" || (r.status === "done" && e.row?.me?.state === "APPROVED");
+}
+
 // --- storage ------------------------------------------------------------------------------------------------------
 
 const DAYS = Number(process.env.CARRIOT_REVIEWS_DAYS ?? 14);
@@ -409,16 +418,24 @@ export function preview(e: Entry, session?: { name: string; state: string }): st
   return lines.join("\n");
 }
 
-function statusLine(refreshing: boolean): string {
+function statusLine(refreshing: boolean, hidden: number, all: boolean): string {
   const at = fetchedAt();
   const error = db.getSetting("reviews_error");
-  return `\t${A.dim}${at ? `updated ${ago(at)} ago` : "not fetched yet"} · reviews of the last ${DAYS} days${refreshing ? " · refreshing…" : ""}${A.reset}${error ? ` ${A.red}· last refresh failed: ${error}${A.reset}` : ""}`;
+  const dismissed = all ? "showing the approved ones too (ctrl-r hides them)" : hidden ? `${hidden} approved dismissed (ctrl-a shows them)` : "";
+  return `\t${A.dim}${at ? `updated ${ago(at)} ago` : "not fetched yet"} · last ${DAYS} days${dismissed ? ` · ${dismissed}` : ""}${refreshing ? " · refreshing…" : ""}${A.reset}${error ? ` ${A.red}· last refresh failed: ${error}${A.reset}` : ""}`;
 }
 
-function listing(refreshing: boolean): string {
+/** The entries the board shows: without the dismissed ones unless `all`. */
+export function visible(all = false): Entry[] {
+  const list = entries();
+  return all ? list : list.filter((e) => !isDismissed(e));
+}
+
+function listing(refreshing: boolean, all = false): string {
   const refs = liveRefs();
-  const rows = entries().map((e) => `${e.key}\t${row(e, sessionFor({ repo: e.repo, number: e.number, branch: e.row?.pr.branch ?? "\0" }, refs))}`);
-  return [statusLine(refreshing), ...rows].join("\n");
+  const shown = visible(all);
+  const rows = shown.map((e) => `${e.key}\t${row(e, sessionFor({ repo: e.repo, number: e.number, branch: e.row?.pr.branch ?? "\0" }, refs))}`);
+  return [statusLine(refreshing, entries().length - visible().length, all), ...rows].join("\n");
 }
 
 // --- command ------------------------------------------------------------------------------------------------------
@@ -433,14 +450,14 @@ function popup() {
   const b = bin();
   return listPopup({
     prompt: "reviews",
-    header: "enter its session (GitHub if none) · ctrl-e review it · ctrl-g run the queue · ctrl-o GitHub · ctrl-r refresh · esc close",
+    header: "enter its session (GitHub if none) · ctrl-e review it · ctrl-g run the queue · ctrl-o GitHub · ctrl-a show approved · ctrl-r refresh · esc close",
     initial: listing(Date.now() - fetchedAt() >= FRESH_MS),
     preview: `${b} reviews preview`,
     enter: `${b} reviews go`,
     open: `${b} reviews open`,
     reload: `${b} reviews list --fzf`,
     reloadForce: `${b} reviews list --fzf --force`,
-    binds: [`ctrl-e:become(${b} reviews review {1})`, `ctrl-g:become(${b} standing review-queue)`],
+    binds: [`ctrl-e:become(${b} reviews review {1})`, `ctrl-g:become(${b} standing review-queue)`, `ctrl-a:reload-sync(${b} reviews list --fzf --cached --all)`],
   });
 }
 
@@ -465,7 +482,7 @@ function jumpOrStart(e: Entry, start: boolean) {
   tmux.jump(r.pane, !process.env.TMUX);
 }
 
-const USAGE = `usage: carriot reviews [list [--fzf|--json|--cached|--force] | refresh | preview <key> | go <key> | review <key> | open <key>
+const USAGE = `usage: carriot reviews [list [--fzf|--json|--cached|--force|--all] | refresh | preview <key> | go <key> | review <key> | open <key>
                       | note <owner/repo#N | PR link> [--state proposed|posted|skipped] [--verdict approve|request-changes|comment|reapprove|skip]
                              [--summary TEXT] [--blocker TEXT]... [--reason TEXT] [--head SHA] [--title TEXT] [--author LOGIN]]`;
 
@@ -539,12 +556,13 @@ export async function reviews(args: string[]) {
       return note(rest);
     case "list": {
       if (!rest.includes("--cached")) ensureFresh(rest.includes("--force"));
-      if (rest.includes("--json")) return console.log(JSON.stringify(entries().map((e) => ({ ...e, resolution: resolution(e) })), null, 2));
-      if (rest.includes("--fzf")) return console.log(listing(false));
+      const all = rest.includes("--all");
+      if (rest.includes("--json")) return console.log(JSON.stringify(visible(all).map((e) => ({ ...e, resolution: resolution(e), dismissed: isDismissed(e) })), null, 2));
+      if (rest.includes("--fzf")) return console.log(listing(false, all));
       const error = db.getSetting("reviews_error");
       if (error) console.error(`${A.red}last refresh failed: ${error}${A.reset}`);
       const refs = liveRefs();
-      return console.log(entries().map((e) => row(e, sessionFor({ repo: e.repo, number: e.number, branch: e.row?.pr.branch ?? "\0" }, refs))).join("\n"));
+      return console.log(visible(all).map((e) => row(e, sessionFor({ repo: e.repo, number: e.number, branch: e.row?.pr.branch ?? "\0" }, refs))).join("\n"));
     }
     case "refresh": {
       const r = refresh();

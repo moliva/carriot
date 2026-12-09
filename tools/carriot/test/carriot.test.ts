@@ -1270,3 +1270,44 @@ describe("review board", () => {
     expect(list[0]).toMatchObject({ title: "only noted", author: "carol", row: null });
   });
 });
+
+describe("review board dismissal", () => {
+  const mod = () => import("../src/reviews");
+  const review = (state: string, oid = "aaa") => ({ author: { login: "me" }, state, submittedAt: "2026-12-08T10:00:00Z", body: "", commit: { oid }, comments: { totalCount: 0 } });
+  const node = (over: Record<string, unknown>, reviews: unknown[]) => ({
+    number: 9, url: "https://github.com/acme/api/pull/9", title: "t", isDraft: false, headRefName: "b", baseRefName: "main",
+    updatedAt: "2026-12-08T12:00:00Z", repository: { nameWithOwner: "acme/api" }, author: { login: "alice" }, state: "OPEN",
+    headRefOid: "aaa", additions: 1, deletions: 1, changedFiles: 1, body: "", reviews: { nodes: reviews }, latestReviews: { nodes: [] }, reviewThreads: { nodes: [] }, ...over,
+  });
+  const entry = async (over: Record<string, unknown>, reviews: unknown[], note: unknown = null) => {
+    const { summarizeReviewed } = await mod();
+    const row = summarizeReviewed(node(over, reviews), "me");
+    return { key: "acme/api#9", repo: "acme/api", number: 9, url: row.pr.url, title: "t", author: "alice", row, note } as any;
+  };
+
+  test("approved PRs are dismissed, open or merged; what still needs you is not", async () => {
+    const { isDismissed } = await mod();
+    expect(isDismissed(await entry({}, [review("APPROVED")]))).toBe(true);
+    expect(isDismissed(await entry({ state: "MERGED" }, [review("APPROVED")]))).toBe(true);
+    expect(isDismissed(await entry({ headRefOid: "bbb" }, [review("APPROVED")]))).toBe(false);
+    expect(isDismissed(await entry({}, [review("CHANGES_REQUESTED")]))).toBe(false);
+    expect(isDismissed(await entry({}, [review("COMMENTED")]))).toBe(false);
+    expect(isDismissed(await entry({ state: "MERGED" }, [review("CHANGES_REQUESTED")]))).toBe(false);
+    expect(isDismissed(await entry({}, [], { state: "proposed", verdict: "approve", at: Date.now() }))).toBe(false);
+    expect(isDismissed(await entry({}, [], { state: "posted", verdict: "approve", at: 1 }))).toBe(true);
+  });
+
+  test("the board hides dismissed PRs unless asked for them", async () => {
+    const { visible, summarizeReviewed, keyOf } = await mod();
+    const rows = [
+      summarizeReviewed(node({ number: 21 }, [review("APPROVED")]), "me"),
+      summarizeReviewed(node({ number: 22, state: "MERGED" }, [review("APPROVED")]), "me"),
+      summarizeReviewed(node({ number: 23 }, [review("CHANGES_REQUESTED")]), "me"),
+    ];
+    db.putReviewedPrs(rows.map((r) => ({ key: keyOf(r.pr.repo, r.pr.number), data: JSON.stringify(r) })));
+    // Only this test's PRs: an earlier test leaves a note for #3 in the same database.
+    const mine = (all: boolean) => visible(all).map((e) => e.number).filter((n) => n >= 20).sort();
+    expect(mine(false)).toEqual([23]);
+    expect(mine(true)).toEqual([21, 22, 23]);
+  });
+});
