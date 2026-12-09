@@ -109,7 +109,7 @@ export const REINS = process.env.CARRIOT_REINS_SESSION ?? "carriot-reins";
 export const HOME_SESSION = process.env.CARRIOT_HOME_SESSION ?? "carriot";
 
 /**
- * Long-lived sessions you keep open apart from the rest (the review queue, the monitor overview) live in their own
+ * Long-lived sessions you keep open apart from the rest (the review queue) live in their own
  * tmux session, so they stay out of the way of the sessions you check on all day.
  */
 export const STANDING = process.env.CARRIOT_STANDING_SESSION ?? "carriot-standing";

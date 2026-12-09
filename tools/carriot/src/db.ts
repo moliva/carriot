@@ -67,6 +67,10 @@ CREATE TABLE IF NOT EXISTS mine_prs (
   key TEXT PRIMARY KEY,
   data TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS monitors (
+  key TEXT PRIMARY KEY,
+  data TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS notes (
   session_id TEXT NOT NULL,
   kind TEXT NOT NULL,
@@ -365,6 +369,25 @@ export function putMinePrs(rows: { key: string; data: string }[]) {
   d.transaction(() => {
     d.query("DELETE FROM mine_prs").run();
     const insert = d.query("INSERT INTO mine_prs (key, data) VALUES (?, ?)");
+    for (const r of rows) insert.run(r.key, r.data);
+  })();
+}
+
+/** The triggering monitors last fetched from Datadog (`carriot monitors`): one JSON document per monitor id. */
+export function getMonitors(): string[] {
+  return open().query<{ data: string }, []>("SELECT data FROM monitors").all().map((r) => r.data);
+}
+
+export function getMonitor(key: string): string | null {
+  return open().query<{ data: string }, [string]>("SELECT data FROM monitors WHERE key = ?").get(key)?.data ?? null;
+}
+
+/** Replaces the whole list in one go, so a monitor that recovered drops out. */
+export function putMonitors(rows: { key: string; data: string }[]) {
+  const d = open();
+  d.transaction(() => {
+    d.query("DELETE FROM monitors").run();
+    const insert = d.query("INSERT INTO monitors (key, data) VALUES (?, ?)");
     for (const r of rows) insert.run(r.key, r.data);
   })();
 }

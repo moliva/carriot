@@ -1087,3 +1087,90 @@ describe("open PR blockers", () => {
     expect(sortMine([draft, ready, conflict]).map((m) => m.number)).toEqual([2, 1, 3]);
   });
 });
+
+describe("monitors view", () => {
+  const mod = () => import("../src/monitors");
+  const mon = (over: Record<string, unknown> = {}) => ({ id: 1, name: "m", status: "Alert", priority: 3, tags: [], since: null, ...over });
+
+  test("the config takes the host and the search from a monitor list link", async () => {
+    const { parseConfig, searchQuery, monitorUrl } = await mod();
+    const c = parseConfig(JSON.stringify({ url: "https://acme.datadoghq.com/monitors/manage?q=team%3Aplatform%20status%3Aalert&sort=status" }));
+    expect(c.host).toBe("acme.datadoghq.com");
+    expect(c.query).toBe("team:platform status:alert");
+    expect(searchQuery(c)).toBe("(team:platform status:alert) AND muted:false");
+    expect(monitorUrl(c, 42)).toBe("https://acme.datadoghq.com/monitors/42");
+  });
+
+  test("a config without a search or a host says what is missing", async () => {
+    const { parseConfig } = await mod();
+    expect(() => parseConfig("{")).toThrow("not valid JSON");
+    expect(() => parseConfig(JSON.stringify({ url: "https://acme.datadoghq.com/monitors/manage" }))).toThrow("needs a search");
+    expect(() => parseConfig(JSON.stringify({ query: "team:x" }))).toThrow("needs a url");
+  });
+
+  test("the API site comes from the link's host, not its organisation subdomain", async () => {
+    const { siteOf } = await mod();
+    expect(siteOf("acme.datadoghq.com")).toBe("datadoghq.com");
+    expect(siteOf("app.datadoghq.eu")).toBe("datadoghq.eu");
+    expect(siteOf("acme.us3.datadoghq.com")).toBe("us3.datadoghq.com");
+    expect(siteOf("something.example.com")).toBe("datadoghq.com");
+  });
+
+  test("API keys come from the environment or the keychain, both are needed", async () => {
+    const { parseConfig, credentials } = await mod();
+    const c = parseConfig(JSON.stringify({ host: "acme.datadoghq.com", query: "x" }));
+    const none = () => null;
+    expect(credentials(c, {}, none)).toBeNull();
+    expect(credentials(c, { DD_API_KEY: "a" }, none)).toBeNull();
+    expect(credentials(c, { DD_API_KEY: "a", DD_APP_KEY: "b" }, none)).toEqual({ api: "a", app: "b", site: "datadoghq.com" });
+    expect(credentials(c, { DD_SITE: "datadoghq.eu" }, (s) => (s.endsWith("api") ? "k1" : "k2"))).toEqual({ api: "k1", app: "k2", site: "datadoghq.eu" });
+  });
+
+  test("monitors from the API search keep priority, tags and when they triggered", async () => {
+    const { fromApi } = await mod();
+    const [m] = fromApi([{ id: 7, name: "disk full", status: "Alert", priority: 2, tags: ["team:a"], last_triggered_ts: 1_765_000_000 }, { name: "no id" }]);
+    expect(m).toEqual({ id: 7, name: "disk full", status: "Alert", priority: 2, tags: ["team:a"], since: 1_765_000_000_000 });
+    expect(fromApi([{ id: 8, name: "x", priority: null }])[0].priority).toBeNull();
+  });
+
+  test("Claude's answer is read from a bare or fenced array; an empty one means all clear", async () => {
+    const { parseMonitors } = await mod();
+    const json = JSON.stringify([{ id: 5, name: "a", status: "Warn", priority: 4, tags: ["team:x"], since: "2026-12-09T10:00:00Z" }]);
+    expect(parseMonitors(json)?.[0]).toMatchObject({ id: 5, status: "Warn", priority: 4, since: Date.parse("2026-12-09T10:00:00Z") });
+    expect(parseMonitors(`Here you go:\n\`\`\`json\n${json}\n\`\`\``)?.length).toBe(1);
+    expect(parseMonitors("[]")).toEqual([]);
+    expect(parseMonitors('{"error": "not logged in"}')).toBeNull();
+    expect(parseMonitors("sorry, I could not")).toBeNull();
+    expect(parseMonitors("[{broken")).toBeNull();
+  });
+
+  test("monitors sort by priority, then how bad the status is, then name", async () => {
+    const { sortMonitors } = await mod();
+    const sorted = sortMonitors([
+      mon({ id: 1, name: "b", priority: 3 }),
+      mon({ id: 2, name: "a", priority: null }),
+      mon({ id: 3, name: "c", priority: 1, status: "Warn" }),
+      mon({ id: 4, name: "d", priority: 1, status: "Alert" }),
+      mon({ id: 5, name: "a", priority: 3 }),
+    ] as any);
+    expect(sorted.map((m) => m.id)).toEqual([4, 3, 5, 1, 2]);
+  });
+
+  test("a monitor's session is the one named for it, else one whose prompt links it", async () => {
+    const { sessionFor } = await mod();
+    const ref = (name: string, prompt: string | null = null) => ({ id: name, name, state: "waiting", prompt });
+    expect(sessionFor(42, [ref("other"), ref("alert-42")])?.id).toBe("alert-42");
+    expect(sessionFor(42, [ref("x", "Investigate https://acme.datadoghq.com/monitors/42?group=a")])?.id).toBe("x");
+    expect(sessionFor(42, [ref("y", "see /monitors/421")])).toBeUndefined();
+    expect(sessionFor(42, [ref("alert-421")])).toBeUndefined();
+  });
+
+  test("the stored monitors are replaced as a whole, so recovered ones drop out", async () => {
+    const { cachedMonitors } = await mod();
+    db.putMonitors([1, 2].map((id) => ({ key: String(id), data: JSON.stringify(mon({ id })) })));
+    expect(cachedMonitors().map((m) => m.id).sort()).toEqual([1, 2]);
+    db.putMonitors([{ key: "2", data: JSON.stringify(mon({ id: 2 })) }]);
+    expect(cachedMonitors().map((m) => m.id)).toEqual([2]);
+    expect(db.getMonitor("1")).toBeNull();
+  });
+});

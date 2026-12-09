@@ -838,6 +838,9 @@ function onKey(key: string) {
     case "P":
       if (!process.env.TMUX) return say("The PR list needs reins to run in tmux.");
       return say(tmux.popup(process.env.TMUX_PANE, `${process.env.CARRIOT_BIN ?? "carriot"} mine`, "your pull requests · esc closes") ? "" : "Could not open the PR popup.");
+    case "M":
+      if (!process.env.TMUX) return say("The monitor list needs reins to run in tmux.");
+      return say(tmux.popup(process.env.TMUX_PANE, `${process.env.CARRIOT_BIN ?? "carriot"} monitors`, "triggering monitors · esc closes") ? "" : "Could not open the monitors popup.");
     case "c":
       return say(scout.close());
     case "b":

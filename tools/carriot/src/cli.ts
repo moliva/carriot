@@ -35,8 +35,8 @@ ${c.bold}CATEGORIES${c.reset}  every session is dev, review, alert or misc (set 
 ${c.bold}TICKETS AND PRS${c.reset}  each session shows its ticket and PR (#123 ✓/…/✗ CI, changes/approved); the watcher checks
   every 2 min and turns a session red when CI fails, changes are requested or new comments land (your next prompt clears it)
 
-${c.bold}STANDING SESSIONS${c.reset}  work you keep open all the time (review queue, monitor overview), in a tmux session of their own
-  (carriot-standing): prefix Q / cmd+shift+r the review queue, prefix W / cmd+shift+m the monitor overview. Starts it when
+${c.bold}STANDING SESSIONS${c.reset}  work you keep open all the time (the review queue), in a tmux session of their own
+  (carriot-standing): prefix Q / cmd+shift+r the review queue. Starts it when
   it is not running, focuses it when it is, and from inside it goes back. Defined in ~/.config/carriot/standing.json
 
 ${c.bold}ALFRED${c.reset}  carriot alfred install, then cs: jump to a session (⌘ PR, ⌥ ticket, ⌃ dashboard), open reins, or paste a
@@ -65,7 +65,7 @@ ${c.bold}TMUX${c.reset}  ${c.dim}(prefix = C-a)${c.reset}
   prefix R          resume every session lost in the last day (asks first)
   prefix S          scout popup from anywhere; again from the scout: hide it (it keeps running)
   prefix Q          review-queue standing session (open or focus; again: go back)
-  prefix W          monitor-overview standing session (same)
+  prefix W          triggering monitors popup (refreshes by itself)
   prefix G          this cheatsheet
 
 ${c.bold}WEZTERM${c.reset}  ${c.dim}(no prefix needed)${c.reset}
@@ -73,7 +73,7 @@ ${c.bold}WEZTERM${c.reset}  ${c.dim}(no prefix needed)${c.reset}
   cmd+shift+a       reins (again: go back)    cmd+g         picker popup
   cmd+shift+p       park the current agent    cmd+shift+o   web dashboard
   cmd+shift+w       close the current agent   cmd+/         this cheatsheet
-  cmd+shift+r       review queue              cmd+shift+m   monitor overview
+  cmd+shift+r       review queue              cmd+shift+m   monitors popup
   cmd+shift+s       scout popup (again: hide it)
   cmd+shift+g       your open PRs popup
 
@@ -96,12 +96,16 @@ ${c.bold}REINS${c.reset}  ${c.dim}carriot reins${c.reset}
   b                 report panel: brief on request (waiting on you, changes since your last visit), write-up
   w                 write-up of the last 24h for your team (copied to the clipboard; also carriot writeup)
   S                 scout popup for follow-up questions (prefix S or prefix d hides it); c ends it (or prefix X / /exit inside it)
-  P                 your open PRs popup (see below)
+  P                 your open PRs popup (see below)    M   triggering monitors popup
 
 ${c.bold}PULL REQUESTS POPUP${c.reset}  ${c.dim}carriot mine${c.reset}
   enter             jump to the session on that PR (opens it on GitHub when none)
   ctrl-o            open on GitHub    ctrl-r refresh    esc close
   blockers          conflict · ci✗ failing checks · changes · threads (unresolved) · specter✗ · review · behind
+
+${c.bold}MONITORS POPUP${c.reset}  ${c.dim}carriot monitors${c.reset}
+  enter             jump to the session looking into that monitor, or start one (read-only investigation)
+  ctrl-o            open in Datadog   ctrl-r refresh    esc close
 
 ${c.bold}PICKER POPUP${c.reset}  ${c.dim}carriot pick${c.reset}
   type to filter    enter jump    ctrl-p plan    ctrl-r PR preview
@@ -468,6 +472,10 @@ async function main() {
     }
     case "pick":
       return pick();
+    case "monitors": {
+      const { monitors } = await import("./monitors");
+      return monitors(rest);
+    }
     case "mine": {
       const { mine } = await import("./mine");
       return mine(rest);

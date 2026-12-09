@@ -36,10 +36,13 @@ run-shell -b "$HOME/carriot/bin/carriot watch"
 # prefix O: open the dashboard (Carriot.app when installed) on the session in the current pane.
 bind O run-shell "TMUX_PANE=#{pane_id} ~/carriot/bin/carriot open"
 
-# prefix Q / prefix W: the standing sessions (review queue, monitor overview), each in the carriot-standing tmux session.
-# Opens one that is not running, focuses one that is, and from inside it goes back. Defined in ~/.config/carriot/standing.json.
+# prefix Q: the review queue standing session, in the carriot-standing tmux session. Opens it when it is not running,
+# focuses it when it is, and from inside it goes back. Defined in ~/.config/carriot/standing.json.
 bind Q run-shell "TMUX_PANE=#{pane_id} ~/carriot/bin/carriot standing review-queue"
-bind W run-shell "TMUX_PANE=#{pane_id} ~/carriot/bin/carriot standing monitor-overview"
+
+# prefix W: the triggering monitors in a popup. It reads the list carriot keeps fresh in the background; enter jumps to
+# (or starts) the session looking into a monitor, ctrl-o opens it in Datadog. Defined in ~/.config/carriot/monitors.json.
+bind W display-popup -E -w 90% -h 80% -T " triggering monitors " "~/carriot/bin/carriot monitors"
 
 # prefix M: your open PRs on GitHub in a popup, with what blocks each from merging (enter jumps to its session).
 bind M display-popup -E -w 90% -h 80% -T " your pull requests " "~/carriot/bin/carriot mine"

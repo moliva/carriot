@@ -91,6 +91,13 @@ export async function watch() {
     } catch (err) {
       core.logError(err);
     }
+    // The same for the triggering monitors (`carriot monitors`), once a search is configured.
+    try {
+      const monitors = await import("./monitors");
+      if (monitors.configured()) await monitors.ensureFresh();
+    } catch (err) {
+      core.logError(err);
+    }
     await Bun.sleep(POLL_MS);
   }
 }

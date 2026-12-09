@@ -2,7 +2,7 @@ import { readdirSync } from "node:fs";
 import { basename, join } from "node:path";
 import * as core from "./core";
 import * as db from "./db";
-import { ansiFg, COLOUR } from "./palette";
+import { A, pad, popup as listPopup, say } from "./listpopup";
 import * as tmux from "./tmux";
 import { isGateCheck, repoFromRemote } from "./work";
 
@@ -383,16 +383,6 @@ export function ensureFresh(force = false) {
 
 // --- rendering ----------------------------------------------------------------------------------------------------
 
-const A = {
-  red: ansiFg(COLOUR.blocked),
-  amber: ansiFg(COLOUR.waiting),
-  green: ansiFg(COLOUR.working),
-  blue: ansiFg(COLOUR.planning),
-  dim: "\x1b[2m",
-  bold: "\x1b[1m",
-  reset: "\x1b[0m",
-};
-
 const LEVEL_COLOUR: Record<Level, string> = { red: A.red, amber: A.amber, info: A.dim };
 const STATUS_COLOUR: Record<Status, string> = { blocked: A.red, attention: A.amber, running: A.blue, unknown: A.dim, ready: A.green, queued: A.green, draft: A.dim };
 const STATUS_WORD: Record<Status, string> = {
@@ -404,10 +394,6 @@ const STATUS_WORD: Record<Status, string> = {
   queued: "in the merge queue",
   draft: "draft",
 };
-
-const ANSI = /\x1b\[[0-9;]*m|\x1b\]8;;[^\x07]*\x07/g;
-const width = (s: string) => Bun.stringWidth(s.replace(ANSI, ""));
-const pad = (s: string, n: number) => s + " ".repeat(Math.max(0, n - width(s)));
 
 const tagged = (list: Blocker[]) =>
   list.map((b) => `${LEVEL_COLOUR[b.level]}${b.tag}${A.reset}`).join(" ");
@@ -463,10 +449,6 @@ function lookup(key: string | undefined): Mine | null {
   }
 }
 
-function say(message: string) {
-  if (!tmux.flash(`carriot: ${message}`, 3500)) console.log(message);
-}
-
 /** First line of the list (fzf shows it as a header): how old the list is, or why the last refresh failed. */
 function statusLine(refreshing: boolean): string {
   const at = fetchedAt();
@@ -481,40 +463,18 @@ function listing(refreshing: boolean): string {
   return [statusLine(refreshing), ...sortMine(cachedPrs()).map((m) => fzfRow(m, refs))].join("\n");
 }
 
-/**
- * fzf with the stored list on screen at once. `reload-sync` fetches when the list is stale and swaps the result in
- * only when it is done, so the old rows stay visible (a plain `reload` would blank them while GitHub answers).
- */
 function popup() {
-  if (!Bun.which("fzf")) {
-    console.error("fzf not found");
-    process.exit(1);
-  }
   const b = bin();
-  const stale = Date.now() - fetchedAt() >= FRESH_MS;
-  const p = Bun.spawn(
-    [
-      "fzf",
-      "--ansi",
-      "--no-sort",
-      "--layout=reverse",
-      "--delimiter=\t",
-      "--with-nth=2",
-      "--header-lines=1",
-      "--prompt=pull requests › ",
-      "--header=enter jump to its session (GitHub if none) · ctrl-o GitHub · ctrl-r refresh · esc close",
-      `--preview=${b} mine preview {1}`,
-      "--preview-window=down,55%,wrap",
-      `--bind=enter:become(${b} mine go {1})`,
-      `--bind=ctrl-o:execute-silent(${b} mine open {1})`,
-      `--bind=ctrl-r:reload-sync(${b} mine list --fzf --force)`,
-      `--bind=start:reload-sync(${b} mine list --fzf)`,
-    ],
-    { stdin: "pipe", stdout: "inherit", stderr: "inherit" },
-  );
-  p.stdin.write(`${listing(stale)}\n`);
-  p.stdin.end();
-  return p.exited.then((code) => process.exit(code === 130 ? 0 : code));
+  return listPopup({
+    prompt: "pull requests",
+    header: "enter jump to its session (GitHub if none) · ctrl-o GitHub · ctrl-r refresh · esc close",
+    initial: listing(Date.now() - fetchedAt() >= FRESH_MS),
+    preview: `${b} mine preview`,
+    enter: `${b} mine go`,
+    open: `${b} mine open`,
+    reload: `${b} mine list --fzf`,
+    reloadForce: `${b} mine list --fzf --force`,
+  });
 }
 
 export async function mine(args: string[]) {

@@ -80,12 +80,11 @@ The terminal brought forward is `CARRIOT_TERMINAL_APP` (default WezTerm). Ticket
 
 ## Standing sessions
 
-Work you keep open all the time, such as a review queue or a monitor overview, gets a session of its own that one key opens or focuses. They live in their own tmux session (`carriot-standing`, `CARRIOT_STANDING_SESSION` overrides the name), apart from the ones you check on all day.
+Work you keep open all the time, such as a review queue, gets a session of its own that one key opens or focuses. They live in their own tmux session (`carriot-standing`, `CARRIOT_STANDING_SESSION` overrides the name), apart from the ones you check on all day.
 
 | Key | Does |
 |---|---|
 | `prefix Q` / cmd+shift+r | the `review-queue` session |
-| `prefix W` / cmd+shift+m | the `monitor-overview` session |
 
 Pressing the key starts the session when it is not running, focuses it when it is, and from inside it goes back to the session you came from (like reins). A session whose agent exited and left a shell is replaced by a fresh one. A window is found by a mark carriot sets on it, so the agent renaming its window does not lose it; after a tmux restore, which drops the mark, it is found by its window name.
 
@@ -93,8 +92,7 @@ Pressing the key starts the session when it is not running, focuses it when it i
 
 ```json
 {
-  "review-queue": { "category": "review", "prompt": "Run /review-queue on <search url>. Once the queue is empty, recheck in ~15 minutes." },
-  "monitor-overview": { "category": "alert", "prompt": "Review the triggering, unmuted monitors at <url>, sorted by priority; recheck every ~15 minutes." }
+  "review-queue": { "category": "review", "prompt": "Run /review-queue on <search url>. Once the queue is empty, recheck in ~15 minutes." }
 }
 ```
 
@@ -137,6 +135,27 @@ Each session shows what it is working on: the ticket (from its `sessions/<TICKET
 A watcher (`carriot watch`, started by `carriot.tmux`; one copy at a time) checks every 2 minutes with `gh`. When CI starts failing, changes are requested or new comments or reviews arrive from someone other than you, the session turns red, moves into "Needs you" and notifies you; your next prompt in that session clears it, and a CI flag also clears once checks pass. Approvals and merges notify without flagging. The first look at a PR only records a baseline. Merge-gate checks (names containing "mergeable") are not counted as CI, and comments from noisy automation are ignored.
 
 Ticket titles and statuses come from Linear when a key is available: `CARRIOT_LINEAR_API_KEY` / `LINEAR_API_KEY`, or a keychain item: `security add-generic-password -s carriot-linear -a "$USER" -w <key>`. Without one, only the ticket id is shown. `carriot prs` refreshes once and prints the list.
+
+## Triggering monitors
+
+`prefix W` / cmd+shift+m (or `M` in reins) opens a popup of the monitors that are triggering and not muted, most urgent first (priority, then status). It replaces the old `monitor-overview` agent session: nothing runs an agent to watch them, the list refreshes by itself. `carriot monitors` opens it from a shell; `carriot monitors list [--json]` prints it.
+
+**Setup:** `~/.config/carriot/monitors.json` (`CARRIOT_MONITORS_CONFIG` overrides the path; local and untracked, since the search holds team names) holds your monitor list link, the one you would open in Datadog with the filters set:
+
+```json
+{ "url": "https://<your-org>.datadoghq.com/monitors/manage?q=team%3A…%20status%3Aalert" }
+```
+
+Its host is where links to monitors point, and its `q` is the search; carriot adds `AND muted:false`. Instead of `url` you can give `host` and `query`. `mcpUrl` and `model` are optional.
+
+**Where the list comes from**, first that works:
+
+1. **Datadog's API**, when both keys exist: `DD_API_KEY` and `DD_APP_KEY`, or keychain items `carriot-datadog-api` and `carriot-datadog-app` (`security add-generic-password -s carriot-datadog-api -a "$USER" -w <key>`). The application key only needs the `monitors_read` scope (Datadog → Organization Settings → Application Keys; an API key is under API Keys). `DD_SITE` overrides the site, which is otherwise taken from your link's host. Refreshes every minute.
+2. **A headless Claude call through the Datadog MCP** you are already logged in to, limited to that server's monitor search (`CARRIOT_MONITORS_MODEL`, default the scout's model, so the default needs an OpenRouter `ANTHROPIC_BASE_URL` too). About 10 seconds a refresh, a few thousand tokens, so it refreshes every 10 minutes.
+
+Either way the list lives in carriot's database and the watcher keeps it fresh (once the config exists), so the popup opens on it at once, says how old it is in its first line, and swaps in a fresh one when it is older than the refresh interval and Datadog answers; a failed refresh keeps the last list and shows the error. `carriot monitors refresh` fetches by hand.
+
+**Keys:** enter jumps to the session looking into that monitor (the one named `alert-<id>`, or whose first prompt links it), and starts one when there is none: the same read-only investigation as *Investigate Datadog monitor* in Alfred. ctrl-o opens the monitor in Datadog, ctrl-r refreshes, esc closes. Each row shows priority, status, the session on it, the name and its team and service.
 
 ## Open pull requests
 
@@ -207,7 +226,7 @@ Jumping to either (`enter`, `carriot jump`, `carriot next`) reconnects first: a 
 
 Hooks live in `carriot/.claude/settings.json`. All except the Bash PR gate run with `async: true`, so they never slow the agent. `hook-pr-gate` exits in bash unless the command contains `gh pr create`.
 
-tmux: everything lives in `carriot.tmux`. It appends the state dot to your existing window formats and binds `prefix O` (dashboard on the current session), `prefix T` (reins), `prefix F` (picker popup), `prefix b` (jump to the session waiting longest), `prefix P` (park), `prefix A` (new agent), `prefix X` (close agent and pane, asks first), `prefix R` (resume lost sessions, asks first), `prefix S` (scout popup from anywhere), `prefix M` (open PRs popup, see Open pull requests), `prefix Q` / `prefix W` (review queue / monitor overview, see Standing sessions) and `prefix G` (cheatsheet; also `carriot help`). Load it at the end of `~/.tmux.conf`:
+tmux: everything lives in `carriot.tmux`. It appends the state dot to your existing window formats and binds `prefix O` (dashboard on the current session), `prefix T` (reins), `prefix F` (picker popup), `prefix b` (jump to the session waiting longest), `prefix P` (park), `prefix A` (new agent), `prefix X` (close agent and pane, asks first), `prefix R` (resume lost sessions, asks first), `prefix S` (scout popup from anywhere), `prefix M` (open PRs popup, see Open pull requests), `prefix Q` (review queue, see Standing sessions), `prefix W` (triggering monitors popup, see Triggering monitors) and `prefix G` (cheatsheet; also `carriot help`). Load it at the end of `~/.tmux.conf`:
 
 ```tmux
 source-file -q ~/carriot/tools/carriot/carriot.tmux
@@ -215,7 +234,7 @@ source-file -q ~/carriot/tools/carriot/carriot.tmux
 
 To turn it off, comment that line out and restart tmux. A plain reload restores your formats but keeps the bindings until the server restarts.
 
-WezTerm: `carriot.wezterm.lua` maps CMD shortcuts onto those tmux bindings (cmd+shift+t new agent, cmd+b next waiting, cmd+shift+a reins, cmd+g picker, cmd+shift+p park, cmd+shift+w close, cmd+/ cheatsheet, cmd+shift+o dashboard, cmd+shift+s scout, cmd+shift+g open PRs, cmd+shift+r review queue, cmd+shift+m monitor overview). Load it at the end of `wezterm.lua`, passing the dotfiles `keys` helper:
+WezTerm: `carriot.wezterm.lua` maps CMD shortcuts onto those tmux bindings (cmd+shift+t new agent, cmd+b next waiting, cmd+shift+a reins, cmd+g picker, cmd+shift+p park, cmd+shift+w close, cmd+/ cheatsheet, cmd+shift+o dashboard, cmd+shift+s scout, cmd+shift+g open PRs, cmd+shift+r review queue, cmd+shift+m triggering monitors). Load it at the end of `wezterm.lua`, passing the dotfiles `keys` helper:
 
 ```lua
 local carriot_ok, carriot = pcall(dofile, os.getenv("HOME") .. "/carriot/tools/carriot/carriot.wezterm.lua")
@@ -252,6 +271,10 @@ Optional: `brew install glow git-delta` for nicer plan and diff rendering in the
 | `CARRIOT_SCOUT_MODEL` | `deepseek/deepseek-v4.1-flash` | model for the scout; the default needs an OpenRouter `ANTHROPIC_BASE_URL`, otherwise use e.g. `haiku` |
 | `CARRIOT_SCOUT_WIDTH` / `CARRIOT_SCOUT_HEIGHT` | `80%` | size of the scout popup |
 | `CARRIOT_SCOUT_SESSION` | `carriot-scout` | tmux session the scout runs in |
+| `CARRIOT_MONITORS_CONFIG` | `~/.config/carriot/monitors.json` | your monitor list link |
+| `CARRIOT_MONITORS_MODEL` | the scout's model | model for the headless monitor refresh |
+| `CARRIOT_MONITORS_FRESH_SECONDS` | `60` with API keys, `600` without | how old the monitor list may be before it is fetched again |
+| `DD_API_KEY` / `DD_APP_KEY` / `DD_SITE` | | Datadog API access for the monitors view (or keychain `carriot-datadog-api` / `carriot-datadog-app`) |
 | `CARRIOT_STANDING_SESSION` | `carriot-standing` | tmux session for standing sessions |
 | `CARRIOT_STANDING_CONFIG` | `~/.config/carriot/standing.json` | where standing sessions are defined |
 
