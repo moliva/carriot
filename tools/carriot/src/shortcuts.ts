@@ -9,9 +9,9 @@ export interface Shortcut {
   name: string;
   /** What it does, in a few words. */
   what: string;
-  /** tmux key after the prefix (C-a), e.g. "Q" for prefix Q. */
+  /** tmux key after the prefix (C-a), e.g. "B" for prefix B. */
   tmux?: string;
-  /** WezTerm shortcut, e.g. "cmd+shift+r". */
+  /** WezTerm shortcut, e.g. "cmd+shift+b". */
   wezterm?: string;
   /** Key inside reins. */
   reins?: string;
@@ -40,7 +40,6 @@ export const GROUPS: Group[] = [
     title: "Work surfaces",
     items: [
       { name: "Review board", what: "new PRs to review, the reviews carriot ran, act on them", tmux: "B", wezterm: "cmd+shift+b", reins: "B" },
-      { name: "Review queue", what: "the review-queue session, to review in a conversation", tmux: "Q", wezterm: "cmd+shift+r", reins: "Q" },
       { name: "My open PRs", what: "your open PRs and what blocks each from merging", tmux: "M", wezterm: "cmd+shift+g", reins: "P" },
       { name: "Monitors", what: "triggering, unmuted monitors; investigate one", tmux: "W", wezterm: "cmd+shift+m", reins: "M" },
       { name: "Scout", what: "the scout popup (in reins ? asks it about a session)", tmux: "S", wezterm: "cmd+shift+s", reins: "S" },

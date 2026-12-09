@@ -66,8 +66,7 @@ function M.apply(config, keys)
     { mods = "CMD", key = "/", action = keys.tmux_prefixed_key({ mods = "SHIFT", key = "g" }) },
     -- dashboard on the current session (goes through tmux so carriot knows which pane you are in)
     { mods = "CMD|SHIFT", key = "o", action = keys.tmux_prefixed_key({ mods = "SHIFT", key = "o" }) },
-    -- review queue: open the standing session, or focus it (again: go back); monitors: the popup of triggering monitors
-    { mods = "CMD|SHIFT", key = "r", action = keys.tmux_prefixed_key({ mods = "SHIFT", key = "q" }) },
+    -- monitors: the popup of triggering monitors
     { mods = "CMD|SHIFT", key = "m", action = keys.tmux_prefixed_key({ mods = "SHIFT", key = "w" }) },
     -- review board: the PRs you reviewed and how each stands
     { mods = "CMD|SHIFT", key = "b", action = keys.tmux_prefixed_key({ mods = "SHIFT", key = "b" }) },

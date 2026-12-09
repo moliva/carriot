@@ -36,12 +36,8 @@ run-shell -b "$HOME/carriot/bin/carriot watch"
 # prefix O: open the dashboard (Carriot.app when installed) on the session in the current pane.
 bind O run-shell "TMUX_PANE=#{pane_id} ~/carriot/bin/carriot open"
 
-# prefix Q: the review queue standing session, in the carriot-standing tmux session. Opens it when it is not running,
-# focuses it when it is, and from inside it goes back. Defined in ~/.config/carriot/standing.json.
-bind Q run-shell "TMUX_PANE=#{pane_id} ~/carriot/bin/carriot standing review-queue"
-
 # prefix B: the review board in a popup: the PRs you reviewed lately, your verdict on each, what the review found and
-# what still blocks the PR. ctrl-g inside it runs the review queue (prefix Q).
+# what still blocks the PR, and acts on them (approve silently, with nitpicks, request changes).
 bind B display-popup -E -w 90% -h 80% -T " review board " "~/carriot/bin/carriot reviews"
 
 # prefix W: the triggering monitors in a popup. It reads the list carriot keeps fresh in the background; enter jumps to

@@ -22,7 +22,6 @@ Every shortcut, in tmux (prefix `C-a`), WezTerm (no prefix) and inside reins. `c
 | Web dashboard | `prefix O` | `cmd+shift+o` | `o` | the dashboard, on the current session |
 | **Work surfaces** |  |  |  |  |
 | Review board | `prefix B` | `cmd+shift+b` | `B` | new PRs to review, the reviews carriot ran, act on them |
-| Review queue | `prefix Q` | `cmd+shift+r` | `Q` | the review-queue session, to review in a conversation |
 | My open PRs | `prefix M` | `cmd+shift+g` | `P` | your open PRs and what blocks each from merging |
 | Monitors | `prefix W` | `cmd+shift+m` | `M` | triggering, unmuted monitors; investigate one |
 | Scout | `prefix S` | `cmd+shift+s` | `S` | the scout popup (in reins ? asks it about a session) |
@@ -106,25 +105,19 @@ The terminal brought forward is `CARRIOT_TERMINAL_APP` (default WezTerm). Ticket
 
 ## Standing sessions
 
-Work you keep open all the time, such as a review queue, gets a session of its own that one key opens or focuses. They live in their own tmux session (`carriot-standing`, `CARRIOT_STANDING_SESSION` overrides the name), apart from the ones you check on all day.
+Work you keep open all the time can have a session of its own that one command opens or focuses. They live in their own tmux session (`carriot-standing`, `CARRIOT_STANDING_SESSION` overrides the name), apart from the ones you check on all day. No key opens one by default: the review board and the monitors popup replaced the two that used to have keys.
 
-| Key | Does |
-|---|---|
-| `prefix Q` / cmd+shift+r / `Q` in reins | the `review-queue` session |
+`carriot standing` lists the defined sessions and whether each runs; `carriot standing <name>` starts one when it is not running, focuses it when it is, and from inside it goes back to the session you came from (like reins). A session whose agent exited and left a shell is replaced by a fresh one. A window is found by a mark carriot sets on it, so the agent renaming its window does not lose it; after a tmux restore, which drops the mark, it is found by its window name.
 
-Pressing the key starts the session when it is not running, focuses it when it is, and from inside it goes back to the session you came from (like reins). A session whose agent exited and left a shell is replaced by a fresh one. A window is found by a mark carriot sets on it, so the agent renaming its window does not lose it; after a tmux restore, which drops the mark, it is found by its window name.
-
-**Definition:** a local, untracked file, `~/.config/carriot/standing.json` (`CARRIOT_STANDING_CONFIG` overrides the path), because the prompts hold search links and team names. Each key is a session name, with its first `prompt`, an optional `category` and an optional `cwd` (default: the carriot root, so the hooks apply):
+**Definition:** a local, untracked file, `~/.config/carriot/standing.json` (`CARRIOT_STANDING_CONFIG` overrides the path), because the prompts can hold search links and team names. Each key is a session name, with its first `prompt`, an optional `category` and an optional `cwd` (default: the carriot root, so the hooks apply):
 
 ```json
 {
-  "review-queue": { "category": "review", "prompt": "Run /review-queue on <search url>. Once the queue is empty, recheck in ~15 minutes." }
+  "release-watch": { "category": "misc", "prompt": "Watch the release thread and tell me when something needs me; recheck every ~15 minutes." }
 }
 ```
 
-Rechecking is the agent's job, written into the prompt (carriot does not schedule anything). The sessions start with permission prompts skipped, like `carriot new`, and without the "started by" note, since they report to nobody in particular.
-
-`carriot standing` lists the defined sessions and whether each runs; `carriot standing <name>` opens or focuses one. Other names work from the command line; only the two above have keys.
+Rechecking is the agent's job, written into the prompt (carriot does not schedule anything). The sessions start with permission prompts skipped, like `carriot new`, and without the "started by" note, since they report to nobody in particular. To bind one to a key, add a `bind` line for `carriot standing <name>` to your tmux config.
 
 ## Categories
 
@@ -185,7 +178,7 @@ Either way the list lives in carriot's database and the watcher keeps it fresh (
 
 ## Review board
 
-`prefix B` / cmd+shift+b (or `B` in reins) opens the board for your review queue: the new PRs that need you, the reviews carriot ran on them, and what you decided on the ones you reviewed lately. You work through it with the keyboard: a PR comes in, gets reviewed without posting anything, and waits for you to approve it silently, approve it with nitpicks or request changes. `prefix Q` / cmd+shift+r still opens the `review-queue` session if you would rather review in a conversation. `carriot reviews` opens the board from a shell; `carriot reviews list [--json]` prints it.
+`prefix B` / cmd+shift+b (or `B` in reins) opens the board for your review queue: the new PRs that need you, the reviews carriot ran on them, and what you decided on the ones you reviewed lately. You work through it with the keyboard: a PR comes in, gets reviewed without posting anything, and waits for you to approve it silently, approve it with nitpicks or request changes. `carriot reviews` opens the board from a shell; `carriot reviews list [--json]` prints it.
 
 **The flow**
 
@@ -224,7 +217,7 @@ A row shows the resolution, the PR, its author, Specter's score and what still b
 
 **Where the rest comes from:** GitHub for everything it knows (your latest decisive review, whether the head moved since, the PR's checks, threads, conflicts and Specter, which PRs you reviewed: your own are left out), kept in carriot's database and refreshed by the watcher like the PR and monitor lists. A review session you run yourself can add to it with `carriot reviews note <owner/repo#N | PR link> --state proposed|posted|skipped --verdict … --summary … --blocker … --reason …` (see "Recording in carriot" in the skill): a verdict proposed but not posted, a PR skipped and why. A noted PR shows at once, before GitHub has been asked; fields you leave out keep their value; notes older than the window drop out.
 
-**Keys:** enter acts on a PR (the chooser above; reviews a queued or failed one now; for the rest, jumps to the session working on it, or opens it on GitHub when there is none); ctrl-t turns auto-review on and off; ctrl-l shows a review's log; ctrl-e starts a `/review-pr` session for the PR (or jumps to one); ctrl-g opens the review queue session; ctrl-o opens the PR on GitHub; ctrl-a shows the approved ones; ctrl-r refreshes; esc closes. The review worktrees stay in the hub until you remove them.
+**Keys:** enter acts on a PR (the chooser above; reviews a queued or failed one now; for the rest, jumps to the session working on it, or opens it on GitHub when there is none); ctrl-t turns auto-review on and off; ctrl-l shows a review's log; ctrl-e starts a `/review-pr` session for the PR (or jumps to one); ctrl-o opens the PR on GitHub; ctrl-a shows the approved ones; ctrl-r refreshes; esc closes. The review worktrees stay in the hub until you remove them.
 
 ## Open pull requests
 
@@ -295,7 +288,7 @@ Jumping to either (`enter`, `carriot jump`, `carriot next`) reconnects first: a 
 
 Hooks live in `carriot/.claude/settings.json`. All except the Bash PR gate run with `async: true`, so they never slow the agent. `hook-pr-gate` exits in bash unless the command contains `gh pr create`.
 
-tmux: everything lives in `carriot.tmux`. It appends the state dot to your existing window formats and binds `prefix O` (dashboard on the current session), `prefix T` (reins), `prefix F` (picker popup), `prefix b` (jump to the session waiting longest), `prefix P` (park), `prefix A` (new agent), `prefix X` (close agent and pane, asks first), `prefix R` (resume lost sessions, asks first), `prefix S` (scout popup from anywhere), `prefix M` (open PRs popup, see Open pull requests), `prefix Q` (run the review queue, see Standing sessions), `prefix B` (review board, see Review board), `prefix W` (triggering monitors popup, see Triggering monitors) and `prefix G` (cheatsheet; also `carriot help`). Load it at the end of `~/.tmux.conf`:
+tmux: everything lives in `carriot.tmux`. It appends the state dot to your existing window formats and binds `prefix O` (dashboard on the current session), `prefix T` (reins), `prefix F` (picker popup), `prefix b` (jump to the session waiting longest), `prefix P` (park), `prefix A` (new agent), `prefix X` (close agent and pane, asks first), `prefix R` (resume lost sessions, asks first), `prefix S` (scout popup from anywhere), `prefix M` (open PRs popup, see Open pull requests), `prefix B` (review board, see Review board), `prefix W` (triggering monitors popup, see Triggering monitors) and `prefix G` (cheatsheet; also `carriot help`). Load it at the end of `~/.tmux.conf`:
 
 ```tmux
 source-file -q ~/carriot/tools/carriot/carriot.tmux
@@ -303,7 +296,7 @@ source-file -q ~/carriot/tools/carriot/carriot.tmux
 
 To turn it off, comment that line out and restart tmux. A plain reload restores your formats but keeps the bindings until the server restarts.
 
-WezTerm: `carriot.wezterm.lua` maps CMD shortcuts onto those tmux bindings (cmd+shift+t new agent, cmd+b next waiting, cmd+shift+a reins, cmd+g picker, cmd+shift+p park, cmd+shift+w close, cmd+/ cheatsheet, cmd+shift+o dashboard, cmd+shift+s scout, cmd+shift+g open PRs, cmd+shift+r review queue, cmd+shift+b review board, cmd+shift+m triggering monitors). Load it at the end of `wezterm.lua`, passing the dotfiles `keys` helper:
+WezTerm: `carriot.wezterm.lua` maps CMD shortcuts onto those tmux bindings (cmd+shift+t new agent, cmd+b next waiting, cmd+shift+a reins, cmd+g picker, cmd+shift+p park, cmd+shift+w close, cmd+/ cheatsheet, cmd+shift+o dashboard, cmd+shift+s scout, cmd+shift+g open PRs, cmd+shift+b review board, cmd+shift+m triggering monitors). Load it at the end of `wezterm.lua`, passing the dotfiles `keys` helper:
 
 ```lua
 local carriot_ok, carriot = pcall(dofile, os.getenv("HOME") .. "/carriot/tools/carriot/carriot.wezterm.lua")

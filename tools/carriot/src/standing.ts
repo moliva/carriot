@@ -7,7 +7,7 @@ import * as db from "./db";
 import * as tmux from "./tmux";
 
 /**
- * A standing session: work you keep open all the time, such as a review queue. One command
+ * A standing session: work you keep open all the time, started from a definition in your config. One command
  * opens it, or focuses it when it is already running, in a tmux session of its own.
  */
 export interface Standing {

@@ -36,9 +36,9 @@ ${c.bold}CATEGORIES${c.reset}  every session is dev, review, alert or misc (set 
 ${c.bold}TICKETS AND PRS${c.reset}  each session shows its ticket and PR (#123 ✓/…/✗ CI, changes/approved); the watcher checks
   every 2 min and turns a session red when CI fails, changes are requested or new comments land (your next prompt clears it)
 
-${c.bold}STANDING SESSIONS${c.reset}  work you keep open all the time (the review queue), in a tmux session of their own
-  (carriot-standing): prefix Q / cmd+shift+r the review queue. Starts it when
-  it is not running, focuses it when it is, and from inside it goes back. Defined in ~/.config/carriot/standing.json
+${c.bold}STANDING SESSIONS${c.reset}  work you keep open all the time, in a tmux session of their own (carriot-standing), defined in
+  ~/.config/carriot/standing.json: carriot standing <name> starts one, focuses it when it runs, and from inside goes back
+  (no key opens one by default)
 
 ${c.bold}ALFRED${c.reset}  carriot alfred install, then cs: jump to a session (⌘ PR, ⌥ ticket, ⌃ dashboard), open reins, or paste a
   ticket (ABC-12 / Linear link) to start a session on it, a PR (repo#123 / link) to start a /review-pr session, a Datadog
@@ -79,8 +79,7 @@ ${c.bold}REINS${c.reset}  ${c.dim}carriot reins${c.reset}
   w                 write-up of the last 24h for your team (copied to the clipboard; also carriot writeup)
   S                 scout popup for follow-up questions (prefix S or prefix d hides it); c ends it (or prefix X / /exit inside it)
   h                 this cheatsheet in a popup (also prefix G, cmd+/)
-  P                 your open PRs popup    M  triggering monitors popup    B  review board popup
-  Q                 the review queue session (open or focus; prefix Q again from it goes back)
+  B                 review board popup    P  your open PRs popup    M  triggering monitors popup
 
 ${c.bold}PULL REQUESTS POPUP${c.reset}  ${c.dim}carriot mine${c.reset}
   enter             jump to the session on that PR (opens it on GitHub when none)
@@ -91,8 +90,8 @@ ${c.bold}REVIEW BOARD POPUP${c.reset}  ${c.dim}carriot reviews${c.reset}
   enter             act on a PR: approve silently / with nitpicks / request changes, after you confirm what would be
                     posted; a queued PR is reviewed now; otherwise jump to its session (GitHub when none)
   ctrl-t            auto-review on / off (off to start with)    ctrl-l  the review's log
-  ctrl-e            review it in a session    ctrl-g  the review queue session (prefix Q)
-  ctrl-o            GitHub    ctrl-a  show the approved ones    ctrl-r  refresh    esc  close
+  ctrl-e            review it in a session    ctrl-o  GitHub
+  ctrl-a            show the approved ones    ctrl-r  refresh    esc  close
 
 ${c.bold}MONITORS POPUP${c.reset}  ${c.dim}carriot monitors${c.reset}
   enter             jump to the session looking into that monitor, or start one (read-only investigation)

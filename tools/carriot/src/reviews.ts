@@ -13,9 +13,8 @@ import * as tmux from "./tmux";
 /**
  * The PRs you reviewed lately and how each one stands: your verdict and whether the author moved on since, what the
  * review found, and what still blocks the PR. `carriot reviews` shows them in a popup (prefix B). GitHub is the
- * source for posted reviews; the review-queue skill adds what GitHub cannot know yet (a verdict proposed but not
- * posted, a PR skipped and why) through `carriot reviews note`. The review queue itself keeps running as a session
- * (prefix Q, ctrl-g in the popup).
+ * source for posted reviews; a review session you run yourself can add what GitHub cannot know yet (a verdict
+ * proposed but not posted, a PR skipped and why) through `carriot reviews note`.
  */
 
 // --- model --------------------------------------------------------------------------------------------------------
@@ -522,7 +521,7 @@ function popup() {
   const b = bin();
   return listPopup({
     prompt: "reviews",
-    header: "enter act on it (jump / GitHub when there is nothing to act on) · ctrl-t auto-review · ctrl-l log · ctrl-e review session\nctrl-g queue session · ctrl-o GitHub · ctrl-a show approved · ctrl-r refresh · esc close",
+    header: "enter act on it (jump / GitHub when there is nothing to act on) · ctrl-t auto-review · ctrl-l log · ctrl-e review session\nctrl-o GitHub · ctrl-a show approved · ctrl-r refresh · esc close",
     initial: listing(Date.now() - fetchedAt() >= FRESH_MS),
     preview: `${b} reviews preview`,
     enter: `${b} reviews enter`,
@@ -531,7 +530,6 @@ function popup() {
     reloadForce: `${b} reviews list --fzf --force`,
     binds: [
       `ctrl-e:become(${b} reviews review {1})`,
-      `ctrl-g:become(${b} standing review-queue)`,
       `ctrl-a:reload-sync(${b} reviews list --fzf --cached --all)`,
       `ctrl-t:execute-silent(${b} reviews auto toggle)+reload-sync(${b} reviews list --fzf --cached)`,
       `ctrl-l:execute(${b} reviews log {1})`,

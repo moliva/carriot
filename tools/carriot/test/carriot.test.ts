@@ -1629,7 +1629,7 @@ describe("shortcuts", () => {
   const read = (f: string) => readFileSync(join(root, f), "utf8");
   const mod = () => import("../src/shortcuts");
 
-  /** carriot.wezterm.lua: "cmd+shift+r" → the tmux prefix key it sends ("Q"). */
+  /** carriot.wezterm.lua: "cmd+shift+b" → the tmux prefix key it sends ("B"). */
   const wezterm = () => {
     const out = new Map<string, string>();
     const re = /\{ mods = "([A-Z|]+)", key = "([^"]+)", action = keys\.tmux_prefixed_key\(\{ (mods = "SHIFT", )?key = "([^"]+)" \}\) \}/g;
@@ -1661,6 +1661,20 @@ describe("shortcuts", () => {
       for (const s of g.items) expect([s.name, !!s.tmux, !!s.wezterm, !!s.reins]).toEqual([s.name, true, true, true]);
   });
 
+  test("there is no review queue session any more: the board is the one place for reviews", async () => {
+    const { ALL } = await mod();
+    expect(read("carriot.tmux")).not.toContain("standing review-queue");
+    expect(read("src/reins.ts")).not.toContain("standing");
+    expect(read("src/reviews.ts")).not.toContain("standing review-queue");
+    expect(ALL.some((s) => /queue/i.test(s.name))).toBe(false);
+    expect(wezterm().get("cmd+shift+r")).toBeUndefined();
+    // B opens the review board popup in reins.
+    const reins = read("src/reins.ts");
+    const board = reins.slice(reins.indexOf('case "B":'), reins.indexOf('case "M":'));
+    expect(board).toContain("tmux.popup");
+    expect(board).toContain("} reviews`");
+  });
+
   test("no key is used for two things on the same surface", async () => {
     const { ALL } = await mod();
     for (const surface of ["tmux", "wezterm", "reins"] as const) {
@@ -1673,8 +1687,10 @@ describe("shortcuts", () => {
     const { GROUPS } = await mod();
     const reins = read("src/reins.ts");
     const footer = reins.slice(reins.indexOf("const keys = ["), reins.indexOf("return fit(` ${keys.map"));
+    // The first element of each pair is a label such as "j/k ^n/^p": its parts are the keys it shows.
+    const shown = new Set([...footer.matchAll(/\["([^"]+)", "/g)].flatMap((m) => m[1].split(/[\/ ]+/)));
     for (const g of GROUPS.filter((g) => g.title !== "Sessions"))
-      for (const s of g.items) expect(footer.includes(`["${s.reins}",`), `${s.name} (${s.reins}) in the footer`).toBe(true);
+      for (const s of g.items) if (s.reins) expect(shown.has(s.reins), `${s.name} (${s.reins}) in the footer`).toBe(true);
   });
 
   test("the README table is the generated one", async () => {
