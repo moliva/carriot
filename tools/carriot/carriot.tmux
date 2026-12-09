@@ -41,6 +41,9 @@ bind O run-shell "TMUX_PANE=#{pane_id} ~/carriot/bin/carriot open"
 bind Q run-shell "TMUX_PANE=#{pane_id} ~/carriot/bin/carriot standing review-queue"
 bind W run-shell "TMUX_PANE=#{pane_id} ~/carriot/bin/carriot standing monitor-overview"
 
+# prefix M: your open PRs on GitHub in a popup, with what blocks each from merging (enter jumps to its session).
+bind M display-popup -E -w 90% -h 80% -T " your pull requests " "~/carriot/bin/carriot mine"
+
 # prefix S: the scout in a popup from anywhere (started if needed); pressed inside the popup it hides it and the
 # scout keeps running in the carriot-scout tmux session, conversation and all.
 bind S run-shell "TMUX_PANE=#{pane_id} ~/carriot/bin/carriot scout"

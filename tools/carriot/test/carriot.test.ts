@@ -962,3 +962,107 @@ describe("standing sessions", () => {
     expect(standing.find("queue", [], new Set())).toEqual({ kind: "none" });
   });
 });
+
+describe("open PR blockers", () => {
+  const mineMod = () => import("../src/mine");
+  const ctx = (name: string, conclusion: string, extra: Record<string, unknown> = {}) => ({ __typename: "CheckRun", name, status: "COMPLETED", conclusion, ...extra });
+  const node = (over: Record<string, unknown> = {}, contexts: unknown[] = [], reviews: unknown[] = [], threads: unknown[] = []) => ({
+    number: 7,
+    url: "https://github.com/acme/api/pull/7",
+    title: "feat: thing",
+    isDraft: false,
+    headRefName: "me/thing",
+    baseRefName: "main",
+    updatedAt: "2026-12-08T00:00:00Z",
+    mergeable: "MERGEABLE",
+    mergeStateStatus: "CLEAN",
+    reviewDecision: "APPROVED",
+    isInMergeQueue: false,
+    autoMergeRequest: null,
+    repository: { nameWithOwner: "acme/api" },
+    latestReviews: { nodes: reviews },
+    reviewThreads: { nodes: threads },
+    commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes: contexts } } } }] },
+    ...over,
+  });
+  const approvedBySpecter = [{ author: { login: "specterv2" }, state: "APPROVED" }];
+  const tags = async (n: unknown) => {
+    const { summarize, blockers } = await mineMod();
+    return blockers(summarize(n)).map((b) => b.tag);
+  };
+
+  test("an approved, green PR is ready", async () => {
+    const { summarize, statusOf } = await mineMod();
+    expect(statusOf(summarize(node({}, [ctx("Unit tests", "SUCCESS")], approvedBySpecter)))).toBe("ready");
+  });
+
+  test("conflicts with the base branch block it, and name the branch", async () => {
+    const { summarize, blockers, statusOf } = await mineMod();
+    const m = summarize(node({ mergeable: "CONFLICTING", mergeStateStatus: "DIRTY", baseRefName: "main" }, [], approvedBySpecter));
+    expect(blockers(m)[0]).toMatchObject({ tag: "conflict", level: "red", text: "Merge conflicts with main" });
+    expect(statusOf(m)).toBe("blocked");
+  });
+
+  test("failing checks block; a cancelled run beside a passing rerun does not", async () => {
+    expect(await tags(node({}, [ctx("Unit tests", "FAILURE"), ctx("Lint", "CANCELLED"), ctx("Lint", "SUCCESS")], approvedBySpecter))).toEqual(["ci✗1"]);
+  });
+
+  test("with required checks, only those block; the merge gate is never CI", async () => {
+    const { summarize, blockers } = await mineMod();
+    const m = summarize(
+      node({}, [ctx("Unit tests", "FAILURE", { isRequired: true }), ctx("Socket Security", "FAILURE", { isRequired: false }), ctx("PR is mergeable: main", "FAILURE", { isRequired: true, title: "x", summary: "y" })], approvedBySpecter),
+    );
+    const list = blockers(m);
+    expect(list.map((b) => [b.tag, b.level])).toEqual([["ci✗1", "red"], ["opt✗1", "amber"]]);
+    expect(list[0].detail).toEqual(["Unit tests"]);
+  });
+
+  test("unresolved threads, requested changes and a missing Specter approval are reported", async () => {
+    const reviews = [{ author: { login: "alice" }, state: "CHANGES_REQUESTED" }];
+    const threads = [
+      { isResolved: false, isOutdated: false, path: "a.ts", line: 3, comments: { nodes: [{ author: { login: "alice" }, body: "rename this" }] } },
+      { isResolved: true, isOutdated: false, path: "b.ts", line: 1, comments: { nodes: [{ author: { login: "bob" }, body: "done" }] } },
+    ];
+    expect(await tags(node({ reviewDecision: "CHANGES_REQUESTED" }, [], reviews, threads))).toEqual(["changes", "threads 1", "specter✗"]);
+  });
+
+  test("Specter's explanation from the merge gate is shown", async () => {
+    const { summarize, blockers } = await mineMod();
+    const m = summarize(node({ reviewDecision: "REVIEW_REQUIRED" }, [ctx("PR is mergeable: main", "FAILURE", { title: "Specter: waiting for the required review below", summary: "## Next" })]));
+    const b = blockers(m).find((x) => x.tag === "specter✗");
+    expect(b?.detail).toContain("Specter: waiting for the required review below");
+  });
+
+  test("a draft is a draft, not a Specter problem", async () => {
+    const { summarize, statusOf } = await mineMod();
+    const m = summarize(node({ isDraft: true, reviewDecision: "REVIEW_REQUIRED" }));
+    expect(statusOf(m)).toBe("draft");
+    expect(await tags(node({ isDraft: true }))).toEqual(["draft"]);
+  });
+
+  test("Specter approved but a person must still approve", async () => {
+    expect(await tags(node({ reviewDecision: "REVIEW_REQUIRED" }, [], approvedBySpecter))).toEqual(["review"]);
+  });
+
+  test("blocked by rules nothing else explains is not called ready", async () => {
+    const { summarize, statusOf } = await mineMod();
+    expect(statusOf(summarize(node({ mergeStateStatus: "BLOCKED" }, [], approvedBySpecter)))).toBe("attention");
+  });
+
+  test("a session is matched by PR number, else by branch", async () => {
+    const { summarize, sessionFor } = await mineMod();
+    const m = summarize(node());
+    const ref = (id: string, over: Record<string, unknown>) => ({ id, name: id, state: "waiting", repo: "acme/api", branch: null, pr: null, ...over });
+    expect(sessionFor(m, [ref("by-branch", { branch: "me/thing" }), ref("by-pr", { pr: 7 })])?.id).toBe("by-pr");
+    expect(sessionFor(m, [ref("by-branch", { branch: "me/thing" })])?.id).toBe("by-branch");
+    expect(sessionFor(m, [ref("other-repo", { repo: "acme/web", pr: 7 })])).toBeUndefined();
+  });
+
+  test("worst PRs sort first", async () => {
+    const { summarize, sortMine } = await mineMod();
+    const ready = summarize(node({ number: 1 }, [], approvedBySpecter));
+    const conflict = summarize(node({ number: 2, mergeable: "CONFLICTING", mergeStateStatus: "DIRTY" }, [], approvedBySpecter));
+    const draft = summarize(node({ number: 3, isDraft: true }));
+    expect(sortMine([draft, ready, conflict]).map((m) => m.number)).toEqual([2, 1, 3]);
+  });
+});

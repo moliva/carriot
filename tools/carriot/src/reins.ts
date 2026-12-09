@@ -835,6 +835,9 @@ function onKey(key: string) {
       const message = scout.open(process.env.TMUX_PANE, selected());
       return message ? say(message) : undefined;
     }
+    case "P":
+      if (!process.env.TMUX) return say("The PR list needs reins to run in tmux.");
+      return say(tmux.popup(process.env.TMUX_PANE, `${process.env.CARRIOT_BIN ?? "carriot"} mine`, "your pull requests · esc closes") ? "" : "Could not open the PR popup.");
     case "c":
       return say(scout.close());
     case "b":

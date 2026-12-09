@@ -58,7 +58,8 @@ ${c.bold}TMUX${c.reset}  ${c.dim}(prefix = C-a)${c.reset}
   prefix A          new agent window (claude --dangerously-skip-permissions)
   prefix T          reins in its own tmux session (carriot-reins), on the session you came from; again: go back
   prefix F          picker popup
-  prefix b          jump to the session that has waited on you the longest
+  prefix M          your open PRs on GitHub and what blocks each, in a popup
+  prefix b         jump to the session that has waited on you the longest
   prefix P          park the current agent (it keeps running out of sight)
   prefix X          close the current agent and its pane (asks first)
   prefix R          resume every session lost in the last day (asks first)
@@ -74,6 +75,7 @@ ${c.bold}WEZTERM${c.reset}  ${c.dim}(no prefix needed)${c.reset}
   cmd+shift+w       close the current agent   cmd+/         this cheatsheet
   cmd+shift+r       review queue              cmd+shift+m   monitor overview
   cmd+shift+s       scout popup (again: hide it)
+  cmd+shift+g       your open PRs popup
 
 ${c.bold}REINS${c.reset}  ${c.dim}carriot reins${c.reset}
   j k  ↑ ↓  ^n ^p   move between sessions        g G   first / last
@@ -94,6 +96,12 @@ ${c.bold}REINS${c.reset}  ${c.dim}carriot reins${c.reset}
   b                 report panel: brief on request (waiting on you, changes since your last visit), write-up
   w                 write-up of the last 24h for your team (copied to the clipboard; also carriot writeup)
   S                 scout popup for follow-up questions (prefix S or prefix d hides it); c ends it (or prefix X / /exit inside it)
+  P                 your open PRs popup (see below)
+
+${c.bold}PULL REQUESTS POPUP${c.reset}  ${c.dim}carriot mine${c.reset}
+  enter             jump to the session on that PR (opens it on GitHub when none)
+  ctrl-o            open on GitHub    ctrl-r refresh    esc close
+  blockers          conflict · ci✗ failing checks · changes · threads (unresolved) · specter✗ · review · behind
 
 ${c.bold}PICKER POPUP${c.reset}  ${c.dim}carriot pick${c.reset}
   type to filter    enter jump    ctrl-p plan    ctrl-r PR preview
@@ -460,6 +468,10 @@ async function main() {
     }
     case "pick":
       return pick();
+    case "mine": {
+      const { mine } = await import("./mine");
+      return mine(rest);
+    }
     case "reins": {
       if (rest.includes("--toggle")) {
         // Coming from an agent's pane: ask reins (running or about to start) to select that session.

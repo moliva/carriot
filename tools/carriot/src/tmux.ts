@@ -362,6 +362,21 @@ export function showScout(from: string | undefined, size: { width: string; heigh
   }
 }
 
+/** Runs `command` in a popup on the client looking at `from`; returns at once, without waiting for the popup to close. */
+export function popup(from: string | undefined, command: string, title: string): boolean {
+  const client = clientOf(from);
+  if (!client) return false;
+  try {
+    Bun.spawn(["tmux", "display-popup", "-c", client, "-E", "-w", "90%", "-h", "80%", "-T", ` ${title} `, command], {
+      stdio: ["ignore", "ignore", "ignore"],
+      env: TMUX_ENV,
+    }).unref();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Closes every popup showing the scout; the scout keeps running. */
 export function hideScout(): boolean {
   return tmux("detach-client", "-s", `=${SCOUT}`) !== null;

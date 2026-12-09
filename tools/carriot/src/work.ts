@@ -90,14 +90,15 @@ const IGNORED_CHECKS = (process.env.CARRIOT_PR_IGNORE_CHECKS ?? "mergeable")
   .map((c) => c.trim().toLowerCase())
   .filter(Boolean);
 
+export const isGateCheck = (name: string) => IGNORED_CHECKS.some((ignored) => name.toLowerCase().includes(ignored));
+
 const FAILED = new Set(["FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"]);
 
 /** Counts a statusCheckRollup: check runs report status + conclusion, commit statuses report a single state. */
 export function summarizeChecks(rollup: any[] | null | undefined): PrStatus["checks"] {
   const checks = { failed: 0, pending: 0, passed: 0, total: 0 };
   for (const c of rollup ?? []) {
-    const name = String(c.name ?? c.context ?? "").toLowerCase();
-    if (IGNORED_CHECKS.some((ignored) => name.includes(ignored))) continue;
+    if (isGateCheck(String(c.name ?? c.context ?? ""))) continue;
     checks.total++;
     const outcome = c.__typename === "StatusContext" ? c.state : c.status === "COMPLETED" ? c.conclusion : "PENDING";
     if (FAILED.has(outcome)) checks.failed++;
