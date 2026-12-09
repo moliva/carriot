@@ -1058,6 +1058,27 @@ describe("open PR blockers", () => {
     expect(sessionFor(m, [ref("other-repo", { repo: "acme/web", pr: 7 })])).toBeUndefined();
   });
 
+  test("the stored list is replaced as a whole, so merged PRs drop out", async () => {
+    const { summarize, cachedPrs, keyOf } = await mineMod();
+    const a = summarize(node({ number: 1 }));
+    const b = summarize(node({ number: 2 }));
+    db.putMinePrs([a, b].map((m) => ({ key: keyOf(m), data: JSON.stringify(m) })));
+    expect(cachedPrs().map((m) => m.number).sort()).toEqual([1, 2]);
+    expect(JSON.parse(db.getMinePr("acme/api#2")!).title).toBe("feat: thing");
+    db.putMinePrs([{ key: keyOf(a), data: JSON.stringify(a) }]);
+    expect(cachedPrs().map((m) => m.number)).toEqual([1]);
+    expect(db.getMinePr("acme/api#2")).toBeNull();
+  });
+
+  test("a fresh list is not fetched again", async () => {
+    const { ensureFresh } = await mineMod();
+    db.putSetting("mine_fetched", String(Date.now()));
+    db.putSetting("mine_error", "");
+    ensureFresh();
+    expect(db.getSetting("mine_refreshing")).toBeNull();
+    expect(db.getSetting("mine_error")).toBe("");
+  });
+
   test("worst PRs sort first", async () => {
     const { summarize, sortMine } = await mineMod();
     const ready = summarize(node({ number: 1 }, [], approvedBySpecter));

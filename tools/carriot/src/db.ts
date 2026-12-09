@@ -63,6 +63,10 @@ CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT
 );
+CREATE TABLE IF NOT EXISTS mine_prs (
+  key TEXT PRIMARY KEY,
+  data TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS notes (
   session_id TEXT NOT NULL,
   kind TEXT NOT NULL,
@@ -344,6 +348,25 @@ export function setTicketUrl(id: string, url: string) {
   open()
     .query("INSERT INTO tickets (id, url, fetched_at) VALUES (?, ?, 0) ON CONFLICT(id) DO UPDATE SET url = excluded.url")
     .run(id, url);
+}
+
+/** The open PRs last fetched from GitHub (`carriot mine`): one JSON document per `owner/repo#number`. */
+export function getMinePrs(): string[] {
+  return open().query<{ data: string }, []>("SELECT data FROM mine_prs").all().map((r) => r.data);
+}
+
+export function getMinePr(key: string): string | null {
+  return open().query<{ data: string }, [string]>("SELECT data FROM mine_prs WHERE key = ?").get(key)?.data ?? null;
+}
+
+/** Replaces the whole list in one go, so a PR that merged or closed drops out. */
+export function putMinePrs(rows: { key: string; data: string }[]) {
+  const d = open();
+  d.transaction(() => {
+    d.query("DELETE FROM mine_prs").run();
+    const insert = d.query("INSERT INTO mine_prs (key, data) VALUES (?, ?)");
+    for (const r of rows) insert.run(r.key, r.data);
+  })();
 }
 
 export function getSetting(key: string): string | null {

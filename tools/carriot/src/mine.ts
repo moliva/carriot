@@ -151,7 +151,8 @@ const detailFields = (id: string) => `number url title isDraft headRefName baseR
 export const detailQuery = (ids: string[]) =>
   `query {\n${ids.map((id, i) => `  p${i}: node(id: ${JSON.stringify(id)}) { ... on PullRequest { ${detailFields(id)} } }`).join("\n")}\n}`;
 
-const SEARCH = `query($q: String!) { search(query: $q, type: ISSUE, first: 100) { nodes { ... on PullRequest { id repository { nameWithOwner } } } } }`;
+/** Your open PRs, most recently updated first. Faster than a search, and it needs no login lookup. */
+const OPEN = `query { viewer { pullRequests(states: OPEN, first: 100, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { id repository { nameWithOwner isArchived } } } } }`;
 
 function gh(args: string[]): string | null {
   try {
@@ -189,20 +190,18 @@ export function owners(): Set<string> | null {
 
 export type Fetched = { ok: true; prs: Mine[] } | { ok: false; error: string };
 
-/** Your open PRs, with their checks, reviews and threads: three `gh` calls however many PRs there are. */
+/** Your open PRs, with their checks, reviews and threads: two `gh` calls however many PRs there are. */
 export function fetchMine(): Fetched {
-  const login = gh(["api", "user", "--jq", ".login"])?.trim();
-  if (!login) return { ok: false, error: "could not ask GitHub who you are (is gh logged in?)" };
-  const found = gh(["api", "graphql", "-f", `query=${SEARCH}`, "-f", `q=is:pr is:open archived:false author:${login} sort:updated-desc`]);
-  if (!found) return { ok: false, error: "GitHub search failed" };
+  const found = gh(["api", "graphql", "-f", `query=${OPEN}`]);
+  if (!found) return { ok: false, error: "GitHub did not answer (is gh logged in?)" };
   const scope = owners();
   let ids: string[];
   try {
-    ids = JSON.parse(found).data.search.nodes
-      .filter((n: any) => n?.id && (!scope || scope.has(String(n.repository.nameWithOwner).split("/")[0].toLowerCase())))
+    ids = JSON.parse(found).data.viewer.pullRequests.nodes
+      .filter((n: any) => n?.id && !n.repository.isArchived && (!scope || scope.has(String(n.repository.nameWithOwner).split("/")[0].toLowerCase())))
       .map((n: any) => n.id);
   } catch {
-    return { ok: false, error: "unexpected answer from GitHub search" };
+    return { ok: false, error: "unexpected answer from GitHub" };
   }
   const prs: Mine[] = [];
   for (let i = 0; i < ids.length; i += 20) {
@@ -328,8 +327,8 @@ export function sessionFor(m: Mine, refs: SessionRef[]): SessionRef | undefined 
   return refs.find((r) => same(r) && r.pr === m.number) ?? refs.find((r) => same(r) && r.branch === m.branch);
 }
 
+/** Sessions as the database has them: no reconcile against tmux, so it stays fast enough to run on every preview. */
 export function liveRefs(): SessionRef[] {
-  core.reconcile();
   return core.sorted().map((s) => {
     const w = db.getWork(s.id);
     const pr = w?.pr ? JSON.parse(w.pr) : null;
@@ -339,24 +338,47 @@ export function liveRefs(): SessionRef[] {
 
 // --- cache --------------------------------------------------------------------------------------------------------
 
-interface Cache {
-  at: number;
-  prs: Mine[];
+/** How old the list may be before opening the popup fetches again; the watcher keeps it warmer than this. */
+const FRESH_MS = Number(process.env.CARRIOT_PR_MINE_FRESH_SECONDS ?? 45) * 1000;
+
+export function cachedPrs(): Mine[] {
+  return db.getMinePrs().flatMap((text) => {
+    try {
+      return [JSON.parse(text) as Mine];
+    } catch {
+      return [];
+    }
+  });
 }
 
-function readCache(): Cache | null {
+const fetchedAt = () => Number(db.getSetting("mine_fetched") ?? 0);
+const isRefreshing = () => Date.now() - Number(db.getSetting("mine_refreshing") ?? 0) < 60_000;
+
+/** A fresh look at GitHub, kept in the database for everything else to read. A failure leaves the last list in place. */
+export function refresh(): Fetched {
+  db.putSetting("mine_refreshing", String(Date.now()));
   try {
-    return JSON.parse(db.getSetting("mine") ?? "null");
-  } catch {
-    return null;
+    const r = fetchMine();
+    if (r.ok) {
+      db.putMinePrs(r.prs.map((m) => ({ key: keyOf(m), data: JSON.stringify(m) })));
+      db.putSetting("mine_fetched", String(Date.now()));
+      db.putSetting("mine_error", "");
+    } else db.putSetting("mine_error", r.error);
+    return r;
+  } finally {
+    db.putSetting("mine_refreshing", "0");
   }
 }
 
-/** A fresh look at GitHub, remembered so the popup opens on the last list while it refreshes. */
-function refresh(): Fetched {
-  const r = fetchMine();
-  if (r.ok) db.putSetting("mine", JSON.stringify({ at: Date.now(), prs: r.prs } satisfies Cache));
-  return r;
+/**
+ * Fetches unless the list is fresh. When another process (the watcher) is already fetching, waits for it rather than
+ * asking GitHub twice.
+ */
+export function ensureFresh(force = false) {
+  const young = () => Date.now() - fetchedAt() < (force ? 5_000 : FRESH_MS);
+  if (!force && young()) return;
+  for (let waited = 0; isRefreshing() && waited < 30_000; waited += 200) Bun.sleepSync(200);
+  if (!young()) refresh();
 }
 
 // --- rendering ----------------------------------------------------------------------------------------------------
@@ -433,22 +455,43 @@ const fzfRow = (m: Mine, refs: SessionRef[]) => `${keyOf(m)}\t${row(m, sessionFo
 const bin = () => process.env.CARRIOT_BIN ?? "carriot";
 
 function lookup(key: string | undefined): Mine | null {
-  return readCache()?.prs.find((m) => keyOf(m) === key) ?? null;
+  const text = key ? db.getMinePr(key) : null;
+  try {
+    return text ? (JSON.parse(text) as Mine) : null;
+  } catch {
+    return null;
+  }
 }
 
 function say(message: string) {
   if (!tmux.flash(`carriot: ${message}`, 3500)) console.log(message);
 }
 
+/** First line of the list (fzf shows it as a header): how old the list is, or why the last refresh failed. */
+function statusLine(refreshing: boolean): string {
+  const at = fetchedAt();
+  const error = db.getSetting("mine_error");
+  const age = at ? `updated ${core.ago(at)} ago` : "not fetched yet";
+  return `\t${A.dim}${age}${refreshing ? " · refreshing…" : ""}${A.reset}${error ? ` ${A.red}· last refresh failed: ${error}${A.reset}` : ""}`;
+}
+
+/** The popup's list: a status line, then the PRs, worst first. Reads the database only. */
+function listing(refreshing: boolean): string {
+  const refs = liveRefs();
+  return [statusLine(refreshing), ...sortMine(cachedPrs()).map((m) => fzfRow(m, refs))].join("\n");
+}
+
+/**
+ * fzf with the stored list on screen at once. `reload-sync` fetches when the list is stale and swaps the result in
+ * only when it is done, so the old rows stay visible (a plain `reload` would blank them while GitHub answers).
+ */
 function popup() {
   if (!Bun.which("fzf")) {
     console.error("fzf not found");
     process.exit(1);
   }
   const b = bin();
-  const cached = readCache();
-  const refs = liveRefs();
-  const initial = cached ? sortMine(cached.prs).map((m) => fzfRow(m, refs)).join("\n") : "";
+  const stale = Date.now() - fetchedAt() >= FRESH_MS;
   const p = Bun.spawn(
     [
       "fzf",
@@ -457,18 +500,19 @@ function popup() {
       "--layout=reverse",
       "--delimiter=\t",
       "--with-nth=2",
+      "--header-lines=1",
       "--prompt=pull requests › ",
       "--header=enter jump to its session (GitHub if none) · ctrl-o GitHub · ctrl-r refresh · esc close",
       `--preview=${b} mine preview {1}`,
       "--preview-window=down,55%,wrap",
       `--bind=enter:become(${b} mine go {1})`,
       `--bind=ctrl-o:execute-silent(${b} mine open {1})`,
-      `--bind=ctrl-r:reload(${b} mine list --fzf)`,
-      `--bind=start:reload(${b} mine list --fzf)`,
+      `--bind=ctrl-r:reload-sync(${b} mine list --fzf --force)`,
+      `--bind=start:reload-sync(${b} mine list --fzf)`,
     ],
     { stdin: "pipe", stdout: "inherit", stderr: "inherit" },
   );
-  p.stdin.write(`${initial}\n`);
+  p.stdin.write(`${listing(stale)}\n`);
   p.stdin.end();
   return p.exited.then((code) => process.exit(code === 130 ? 0 : code));
 }
@@ -480,17 +524,21 @@ export async function mine(args: string[]) {
       return popup();
     case "list": {
       const fzf = rest.includes("--fzf");
-      const r = rest.includes("--cached") && readCache() ? { ok: true as const, prs: readCache()!.prs } : refresh();
+      if (!rest.includes("--cached")) ensureFresh(rest.includes("--force"));
+      if (rest.includes("--json")) return console.log(JSON.stringify(sortMine(cachedPrs()).map((m) => ({ ...m, status: statusOf(m), blockers: blockers(m) })), null, 2));
+      if (fzf) return console.log(listing(false));
+      const error = db.getSetting("mine_error");
+      if (error) console.error(`${A.red}last refresh failed: ${error}${A.reset}`);
+      const refs = liveRefs();
+      return console.log(sortMine(cachedPrs()).map((m) => row(m, sessionFor(m, refs))).join("\n"));
+    }
+    case "refresh": {
+      const r = refresh();
       if (!r.ok) {
-        // Keeps the popup readable: one row saying what went wrong, which the actions ignore.
-        if (fzf) return console.log(`!\t${A.red}${r.error}${A.reset}`);
         console.error(r.error);
         process.exit(1);
       }
-      const prs = sortMine(r.prs);
-      if (rest.includes("--json")) return console.log(JSON.stringify(prs.map((m) => ({ ...m, status: statusOf(m), blockers: blockers(m) })), null, 2));
-      const refs = liveRefs();
-      return console.log(prs.map((m) => (fzf ? fzfRow(m, refs) : row(m, sessionFor(m, refs)))).join("\n"));
+      return console.log(`${r.prs.length} open PRs`);
     }
     case "preview": {
       const m = lookup(rest[0]);
@@ -515,7 +563,7 @@ export async function mine(args: string[]) {
       return say(`no session on ${refOf(m)}, opened it on GitHub`);
     }
     default:
-      console.error("usage: carriot mine [list [--fzf|--json|--cached] | preview <key> | go <key> | open <key>]");
+      console.error("usage: carriot mine [list [--fzf|--json|--cached|--force] | refresh | preview <key> | go <key> | open <key>]");
       process.exit(1);
   }
 }

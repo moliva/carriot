@@ -162,7 +162,7 @@ Red tags stop a merge until you act; amber ones are for you or a reviewer to res
 
 **Keys:** enter jumps to the carriot session on that PR (matched by PR number, else by branch), unparking or attaching it like `carriot jump`, and opens the PR on GitHub when no session has it; ctrl-o always opens it on GitHub; ctrl-r refreshes; esc closes the popup. The popup opens on the last list straight away and refreshes in the background.
 
-**Which PRs:** those in the owners of the repos cloned in `.base/`, so forks and old contributions elsewhere stay out. `CARRIOT_PR_OWNERS=a,b` (or `all`) overrides that. Specter is any reviewer whose login starts with `specter` (`CARRIOT_PR_REVIEW_BOTS`). It takes three `gh` calls however many PRs there are: your login, a search, and one GraphQL query for the details (including which checks are required).
+**Which PRs:** those in the owners of the repos cloned in `.base/`, so forks and old contributions elsewhere stay out. `CARRIOT_PR_OWNERS=a,b` (or `all`) overrides that. Specter is any reviewer whose login starts with `specter` (`CARRIOT_PR_REVIEW_BOTS`). Everything is read from carriot's database: the watcher refreshes the list every couple of minutes (two `gh` calls however many PRs there are: your open PRs, then one GraphQL query for their details, including which checks are required), and opening the popup refreshes it too when it is older than `CARRIOT_PR_MINE_FRESH_SECONDS` (45). The popup always opens on the stored list at once, says how old it is in its first line, and swaps in the fresh one when GitHub answers; if GitHub fails, the last list stays with the error shown. `carriot mine refresh` fetches by hand.
 
 ## Notifications
 
@@ -239,6 +239,7 @@ Optional: `brew install glow git-delta` for nicer plan and diff rendering in the
 | `CARRIOT_PR_POLL_SECONDS` | `120` | how often the watcher checks PRs |
 | `CARRIOT_PR_IGNORE_CHECKS` | `mergeable` | comma-separated check-name fragments that are not CI |
 | `CARRIOT_PR_OWNERS` | owners of the `.base/` clones | whose PRs `carriot mine` lists (comma-separated, or `all`) |
+| `CARRIOT_PR_MINE_FRESH_SECONDS` | `45` | how old the PR list may be before `carriot mine` fetches again |
 | `CARRIOT_PR_REVIEW_BOTS` | `specter` | reviewer login prefixes that count as Specter in `carriot mine` |
 | `CARRIOT_PR_IGNORE_AUTHORS` | `github-actions,linear-code,…` | comment authors that do not count as review activity |
 | `CARRIOT_NOTIFY` | `all` | `blocked` skips "your turn" notifications, `off` silences them |

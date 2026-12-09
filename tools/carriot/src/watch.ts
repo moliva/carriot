@@ -85,6 +85,12 @@ export async function watch() {
     } catch (err) {
       core.logError(err);
     }
+    // Keep the open-PR list warm so the popup (`carriot mine`) opens on fresh data.
+    try {
+      (await import("./mine")).ensureFresh();
+    } catch (err) {
+      core.logError(err);
+    }
     await Bun.sleep(POLL_MS);
   }
 }
