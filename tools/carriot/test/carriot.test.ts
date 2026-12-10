@@ -1312,14 +1312,19 @@ describe("review board dismissal", () => {
     return { key: "acme/api#9", repo: "acme/api", number: 9, url: row.pr.url, title: "t", author: "alice", row, note } as any;
   };
 
-  test("approved PRs are dismissed, open or merged; what still needs you is not", async () => {
+  test("approved and merged PRs are dismissed; what still needs you is not", async () => {
     const { isDismissed } = await mod();
     expect(isDismissed(await entry({}, [review("APPROVED")]))).toBe(true);
     expect(isDismissed(await entry({ state: "MERGED" }, [review("APPROVED")]))).toBe(true);
     expect(isDismissed(await entry({ headRefOid: "bbb" }, [review("APPROVED")]))).toBe(false);
     expect(isDismissed(await entry({}, [review("CHANGES_REQUESTED")]))).toBe(false);
     expect(isDismissed(await entry({}, [review("COMMENTED")]))).toBe(false);
-    expect(isDismissed(await entry({ state: "MERGED" }, [review("CHANGES_REQUESTED")]))).toBe(false);
+    // Merged is finished whatever you decided; closed without merging stays unless you had approved it.
+    expect(isDismissed(await entry({ state: "MERGED" }, [review("CHANGES_REQUESTED")]))).toBe(true);
+    expect(isDismissed(await entry({ state: "MERGED" }, [review("COMMENTED")]))).toBe(true);
+    expect(isDismissed(await entry({ state: "MERGED" }, []))).toBe(true);
+    expect(isDismissed(await entry({ state: "CLOSED" }, [review("APPROVED")]))).toBe(true);
+    expect(isDismissed(await entry({ state: "CLOSED" }, [review("CHANGES_REQUESTED")]))).toBe(false);
     expect(isDismissed(await entry({}, [], { state: "proposed", verdict: "approve", at: Date.now() }))).toBe(false);
     expect(isDismissed(await entry({}, [], { state: "posted", verdict: "approve", at: 1 }))).toBe(true);
   });

@@ -203,9 +203,9 @@ A row shows the resolution, the PR, its author, Specter's score and what still b
 | `commented` | you commented without a verdict |
 | `approved` | approved on the current commit, waiting to merge (dismissed from the board) |
 | `skipped` | dismissed, or skipped by a session with its reason |
-| `merged · changes`, `closed · commented` | finished, with what you decided (`merged · approved` is dismissed) |
+| `merged · changes`, `closed · commented` | finished, with what you decided (every merged PR is dismissed, and so is `closed · approved`) |
 
-**Dismissed:** a PR you approved needs nothing more from you, so it is left off the board, open or merged; the header says how many, and `ctrl-a` shows them (`ctrl-r` hides them again, and `carriot reviews list --all` prints them). A head that moves after your approval brings the PR back.
+**Dismissed:** a PR you approved needs nothing more from you, so it is left off the board, open or merged, and so is any merged PR, whatever you decided on it; the header says how many, and `ctrl-a` shows them (`ctrl-r` hides them again, and `carriot reviews list --all` prints them). A head that moves after your approval brings the PR back. A PR closed without merging stays unless you had approved it.
 
 **Setup:** `~/.config/carriot/reviews.json` (`CARRIOT_REVIEWS_CONFIG` overrides the path; local and untracked, since it names teams and bots):
 
@@ -221,7 +221,7 @@ A row shows the resolution, the PR, its author, Specter's score and what still b
 
 **Where the rest comes from:** GitHub for everything it knows (your latest decisive review, whether the head moved since, the PR's checks, threads, conflicts and Specter, which PRs you reviewed: your own are left out), kept in carriot's database and refreshed by the watcher like the PR and monitor lists. A review session you run yourself can add to it with `carriot reviews note <owner/repo#N | PR link> --state proposed|posted|skipped --verdict … --summary … --blocker … --reason …` (see "Recording in carriot" in the skill): a verdict proposed but not posted, a PR skipped and why. A noted PR shows at once, before GitHub has been asked; fields you leave out keep their value; notes older than the window drop out.
 
-**Keys:** enter acts on a PR (the chooser above; reviews a queued or failed one now; for the rest, jumps to the session working on it, or opens it on GitHub when there is none); ctrl-y approves the highlighted PR silently and alt-y every ready one shown (both ask first); ctrl-t turns auto-review on and off; ctrl-l shows a review's log; ctrl-e starts a `/review-pr` session for the PR (or jumps to one); ctrl-o opens the PR on GitHub; ctrl-a shows the approved ones; ctrl-r refreshes; esc closes. The review worktrees stay in the hub until you remove them.
+**Keys:** enter acts on a PR (the chooser above; reviews a queued or failed one now; for the rest, jumps to the session working on it, or opens it on GitHub when there is none); ctrl-y approves the highlighted PR silently and alt-y every ready one shown (both ask first); ctrl-t turns auto-review on and off; ctrl-l shows a review's log; ctrl-e starts a `/review-pr` session for the PR (or jumps to one); ctrl-o opens the PR on GitHub; ctrl-a shows the approved and merged ones; ctrl-r refreshes; esc closes. The review worktrees stay in the hub until you remove them.
 
 ## Open pull requests
 

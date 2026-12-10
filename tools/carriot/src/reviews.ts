@@ -236,12 +236,13 @@ export function resolution(e: Entry): Resolution {
 }
 
 /**
- * Nothing left for you to do: you approved it on the current head, or it is finished and you had approved it. These
- * are dismissed from the board (ctrl-a shows them). A head that moved after your approval is not dismissed.
+ * Nothing left for you to do: you approved it on the current head, it was merged (whatever you decided), or it was
+ * closed after you approved it. These are dismissed from the board (ctrl-a shows them). A head that moved after your
+ * approval is not dismissed.
  */
 export function isDismissed(e: Entry): boolean {
   const r = resolution(e);
-  return r.status === "approved" || (r.status === "done" && e.row?.me?.state === "APPROVED");
+  return r.status === "approved" || (r.status === "done" && (e.row?.state === "MERGED" || e.row?.me?.state === "APPROVED"));
 }
 
 /**
@@ -499,7 +500,7 @@ function statusLine(refreshing: boolean, hidden: number, all: boolean): string {
   const at = fetchedAt();
   const error = db.getSetting("reviews_error");
   const qerror = db.getSetting("queue_error");
-  const dismissed = all ? "showing the approved ones too (ctrl-r hides them)" : hidden ? `${hidden} approved dismissed (ctrl-a shows them)` : "";
+  const dismissed = all ? "showing the approved and merged ones too (ctrl-r hides them)" : hidden ? `${hidden} approved or merged dismissed (ctrl-a shows them)` : "";
   const list = entries();
   const running = list.filter((e) => resolution(e).status === "reviewing").length;
   const queued = list.filter((e) => resolution(e).status === "queued").length;
@@ -554,7 +555,7 @@ function popup() {
   return listPopup({
     prompt: "reviews",
     header:
-      "enter act on it (jump / GitHub when there is nothing to act on) · ctrl-y approve it silently · alt-y approve every ready one shown\nctrl-t auto-review · ctrl-l log · ctrl-e review session · ctrl-o GitHub · ctrl-a show approved · ctrl-r refresh · esc close",
+      "enter act on it (jump / GitHub when there is nothing to act on) · ctrl-y approve it silently · alt-y approve every ready one shown\nctrl-t auto-review · ctrl-l log · ctrl-e review session · ctrl-o GitHub · ctrl-a show approved/merged · ctrl-r refresh · esc close",
     initial: listing(Date.now() - fetchedAt() >= FRESH_MS),
     preview: `${b} reviews preview`,
     enter: `${b} reviews enter`,
