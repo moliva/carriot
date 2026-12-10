@@ -1165,6 +1165,17 @@ describe("monitors view", () => {
     expect(sessionFor(42, [ref("alert-421")])).toBeUndefined();
   });
 
+  test("automatic refresh can be turned off, and then the watcher's check does not fetch", async () => {
+    const { autoOn, setAuto, ensureFresh } = await mod();
+    setAuto(false);
+    expect(autoOn()).toBe(false);
+    const before = db.getSetting("monitors_refreshing");
+    await ensureFresh();
+    expect(db.getSetting("monitors_refreshing")).toBe(before);
+    setAuto(true);
+    expect(autoOn()).toBe(true);
+  });
+
   test("the stored monitors are replaced as a whole, so recovered ones drop out", async () => {
     const { cachedMonitors } = await mod();
     db.putMonitors([1, 2].map((id) => ({ key: String(id), data: JSON.stringify(mon({ id })) })));

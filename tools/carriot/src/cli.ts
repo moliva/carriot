@@ -95,7 +95,7 @@ ${c.bold}REVIEW BOARD POPUP${c.reset}  ${c.dim}carriot reviews${c.reset}
 
 ${c.bold}MONITORS POPUP${c.reset}  ${c.dim}carriot monitors${c.reset}
   enter             jump to the session looking into that monitor, or start one (read-only investigation)
-  ctrl-o            open in Datadog   ctrl-r refresh    esc close
+  ctrl-o            open in Datadog   ctrl-r refresh    ctrl-t automatic refresh on / off    esc close
 
 ${c.bold}PICKER POPUP${c.reset}  ${c.dim}carriot pick${c.reset}
   type to filter    enter jump    ctrl-p plan    ctrl-r PR preview

@@ -174,7 +174,9 @@ Its host is where links to monitors point, and its `q` is the search; carriot ad
 
 Either way the list lives in carriot's database and the watcher keeps it fresh (once the config exists), so the popup opens on it at once, says how old it is in its first line, and swaps in a fresh one when it is older than the refresh interval and Datadog answers; a failed refresh keeps the last list and shows the error. `carriot monitors refresh` fetches by hand.
 
-**Keys:** enter jumps to the session looking into that monitor (the one named `alert-<id>`, or whose first prompt links it), and starts one when there is none: the same read-only investigation as *Investigate Datadog monitor* in Alfred. ctrl-o opens the monitor in Datadog, ctrl-r refreshes, esc closes. Each row shows priority, status, the session on it, the name and its team and service.
+Automatic refresh can be turned off: ctrl-t in the popup, or `carriot monitors auto on|off|toggle`. The setting lives in carriot's database, so the watcher and every popup share it, and it survives restarts. With it off the list stays as it was, the first line says `auto-refresh off`, and nothing fetches until you ask (ctrl-r or `carriot monitors refresh` always fetch). Turning it back on fetches at once when the list is stale.
+
+**Keys:** enter jumps to the session looking into that monitor (the one named `alert-<id>`, or whose first prompt links it), and starts one when there is none: the same read-only investigation as *Investigate Datadog monitor* in Alfred. ctrl-o opens the monitor in Datadog, ctrl-r refreshes, ctrl-t turns automatic refresh on or off, esc closes. Each row shows priority, status, the session on it, the name and its team and service.
 
 ## Review board
 

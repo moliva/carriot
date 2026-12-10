@@ -256,8 +256,16 @@ export async function refresh(): Promise<{ ok: true; count: number } | { ok: fal
   }
 }
 
+/**
+ * Automatic refresh (the watcher, and the popup opening on a stale list) is on unless turned off. It only covers the
+ * automatic path: ctrl-r and `carriot monitors refresh` always fetch.
+ */
+export const autoOn = () => db.getSetting("monitors_auto") !== "0";
+export const setAuto = (on: boolean) => db.putSetting("monitors_auto", on ? "1" : "0");
+
 /** Fetches unless the list is fresh; when another process (the watcher) is already fetching, waits for it instead. */
 export async function ensureFresh(force = false) {
+  if (!force && !autoOn()) return;
   const young = () => Date.now() - fetchedAt() < (force ? 5_000 : freshMs());
   if (!force && young()) return;
   for (let waited = 0; isRefreshing() && waited < 200_000; waited += 250) await Bun.sleep(250);
@@ -326,7 +334,8 @@ function statusLine(refreshing: boolean): string {
   const error = db.getSetting("monitors_error");
   const via = db.getSetting("monitors_source") === "api" ? "Datadog API" : "the Datadog MCP";
   const age = at ? `updated ${core.ago(at)} ago via ${via}` : "not fetched yet";
-  return `\t${A.dim}${age}${refreshing ? " · refreshing…" : ""}${A.reset}${error ? ` ${A.red}· last refresh failed: ${error}${A.reset}` : ""}`;
+  const off = autoOn() ? "" : ` · ${A.amber}auto-refresh off${A.reset}${A.dim}`;
+  return `\t${A.dim}${age}${refreshing ? " · refreshing…" : ""}${off}${A.reset}${error ? ` ${A.red}· last refresh failed: ${error}${A.reset}` : ""}`;
 }
 
 const fzfRow = (m: Monitor, refs: SessionRef[]) => `${m.id}\t${row(m, sessionFor(m.id, refs))}`;
@@ -353,13 +362,15 @@ function popup() {
   const b = bin();
   return listPopup({
     prompt: "monitors",
-    header: "enter jump to its session (or start one) · ctrl-o Datadog · ctrl-r refresh · esc close",
-    initial: listing(Date.now() - fetchedAt() >= freshMs()),
+    header: "enter jump to its session (or start one) · ctrl-o Datadog · ctrl-r refresh · ctrl-t auto-refresh · esc close",
+    initial: listing(autoOn() && Date.now() - fetchedAt() >= freshMs()),
     preview: `${b} monitors preview`,
     enter: `${b} monitors go`,
     open: `${b} monitors open`,
     reload: `${b} monitors list --fzf`,
     reloadForce: `${b} monitors list --fzf --force`,
+    // Turning it on fetches at once when the list is stale; turning it off just shows the list as it is.
+    binds: [`ctrl-t:execute-silent(${b} monitors auto toggle)+reload-sync(${b} monitors list --fzf)`],
   });
 }
 
@@ -376,6 +387,11 @@ export async function monitors(args: string[]) {
       if (error) console.error(`${A.red}last refresh failed: ${error}${A.reset}`);
       const refs = liveRefs();
       return console.log(sortMonitors(cachedMonitors()).map((m) => row(m, sessionFor(m.id, refs))).join("\n"));
+    }
+    case "auto": {
+      if (rest[0] === "on" || rest[0] === "off") setAuto(rest[0] === "on");
+      else if (rest[0] === "toggle") setAuto(!autoOn());
+      return console.log(`automatic refresh is ${autoOn() ? "on" : "off"} (ctrl-r or \`carriot monitors refresh\` always fetch)`);
     }
     case "refresh": {
       const r = await refresh();
@@ -417,7 +433,7 @@ export async function monitors(args: string[]) {
       return tmux.jump(r.pane, !process.env.TMUX);
     }
     default:
-      console.error("usage: carriot monitors [list [--fzf|--json|--cached|--force] | refresh | preview <id> | go <id> | open <id>]");
+      console.error("usage: carriot monitors [list [--fzf|--json|--cached|--force] | auto [on|off|toggle] | refresh | preview <id> | go <id> | open <id>]");
       process.exit(1);
   }
 }
