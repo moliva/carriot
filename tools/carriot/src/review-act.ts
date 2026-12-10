@@ -10,7 +10,7 @@ import type { QueueItem } from "./queue";
 /**
  * Acting on a proposed review: a chooser (approve silently, approve with nitpicks, request changes, review again, dismiss,
  * open on GitHub) whose preview is the exact review each choice would post, then a final y/N. Nothing is posted by
- * choosing alone.
+ * choosing alone. The board's approve keys skip the chooser but not the y/N.
  */
 
 /** The PR as the review queue knows it, rebuilt from what the board has when the queue no longer lists it. */
@@ -50,6 +50,58 @@ const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 const screen = (text: string) => process.stdout.write(`\x1b[2J\x1b[H${text}\n`);
 
 type Choice = post.Action | "rerun" | "dismiss" | "github";
+
+const refOf = (e: Entry) => `${e.repo.split("/").pop()}#${e.number}`;
+const nitsOf = (e: Entry) => Math.max(e.note?.nits ?? 0, (e.note?.inline ?? []).filter((c) => c.kind === "nitpick").length);
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** A short screen saying why there is nothing to approve, before the board comes back. */
+export async function nothingToApprove(message: string): Promise<void> {
+  screen(`${A.amber}${message}${A.reset}`);
+  return pause(1800);
+}
+
+/**
+ * Approves PRs with no text and no comments (ctrl-y on one, alt-y on every ready one shown), after showing exactly what
+ * goes out and one y/N for all of them. Each is posted on the head its review saw: a PR that moved since or closed is
+ * refused and reported, and the others still go.
+ */
+export async function approveSilently(list: Entry[]): Promise<void> {
+  const ready = list.filter((e) => e.note);
+  if (!ready.length) return nothingToApprove("Nothing shown is ready to approve: no finished review proposes approving without blockers.");
+  const payload = (e: Entry) => post.buildPayload("approve-silent", e.note!, new Map());
+  const dropped = (e: Entry) => {
+    const nits = nitsOf(e);
+    return nits ? `${A.dim}${plural(nits, "nitpick")} not posted${A.reset}` : "";
+  };
+
+  if (ready.length === 1) {
+    const e = ready[0];
+    const proposed = e.note!.verdict === "approve" || e.note!.verdict === "reapprove" ? null : `${A.red}The review proposed: ${e.note!.verdict ?? "comment"}.${A.reset}`;
+    screen([`${A.bold}Approve ${refOf(e)} silently?${A.reset}  ${e.title}`, `${A.dim}@${e.author} · ${e.url}${A.reset}`, ...(proposed ? ["", proposed] : []), "", post.describe("approve-silent", payload(e), refOf(e)), dropped(e)].join("\n"));
+  } else {
+    screen(
+      [
+        `${A.bold}Approve these ${ready.length} PRs silently?${A.reset} ${A.dim}No text and no comments on any of them.${A.reset}`,
+        "",
+        ...ready.map((e) => `  ${A.green}✓${A.reset} ${A.bold}${refOf(e)}${A.reset}  ${clip(e.title, 70)} ${A.dim}@${e.author}${A.reset} ${dropped(e)}`),
+      ].join("\n"),
+    );
+  }
+  if (!(await confirm(`\n${A.bold}${ready.length === 1 ? "Post it" : `Approve all ${ready.length}`}? [y/N] ${A.reset}`))) return;
+
+  const out: string[] = [];
+  let failed = false;
+  for (const e of ready) {
+    process.stdout.write(`${A.dim}approving ${refOf(e)}…${A.reset}\n`);
+    const r = post.submit(e.repo, e.number, e.note!.head, payload(e));
+    if (r.ok && !r.dryRun) post.recordPosted(e.key, "approve-silent");
+    failed ||= !r.ok || !!r.dryRun;
+    out.push(r.ok ? (r.dryRun ? `  ${A.amber}·${A.reset} ${refOf(e)} ${A.amber}${clip(r.message, 300)}${A.reset}` : `  ${A.green}✓${A.reset} ${refOf(e)} approved`) : `  ${A.red}✗ ${refOf(e)} ${clip(r.message, 200)}${A.reset}`);
+  }
+  screen(out.join("\n"));
+  await pause(failed ? 4000 : 1500);
+}
 
 /** The chooser for one proposed review. Returns when the person has chosen, confirmed and seen the outcome, or backed out. */
 export async function act(e: Entry): Promise<void> {

@@ -6,7 +6,7 @@ import * as db from "./db";
 import { A, clip, pad, popup as listPopup, say } from "./listpopup";
 import { blockers as mergeBlockers, detailFields, gh, liveRefs, owners, refOf as prRefOf, sessionFor, summarize, type Mine } from "./mine";
 import { cachedQueue, configured as queueConfigured, refreshQueue, type QueueItem } from "./queue";
-import { act, itemOf } from "./review-act";
+import { act, approveSilently, itemOf, nothingToApprove } from "./review-act";
 import * as reviewer from "./reviewer";
 import * as tmux from "./tmux";
 
@@ -242,6 +242,17 @@ export function resolution(e: Entry): Resolution {
 export function isDismissed(e: Entry): boolean {
   const r = resolution(e);
   return r.status === "approved" || (r.status === "done" && e.row?.me?.state === "APPROVED");
+}
+
+/**
+ * A finished review that proposes approving and names no blocker: what alt-y approves silently in one go. A proposal
+ * with nitpicks counts (approving silently leaves them out); one that requests changes or lists blockers never does.
+ */
+export function readyToApprove(e: Entry): boolean {
+  const n = e.note;
+  if (!n || resolution(e).status !== "confirm") return false;
+  if (n.verdict !== "approve" && n.verdict !== "reapprove") return false;
+  return !n.blockers?.length && !(n.inline ?? []).some((c) => c.kind === "blocker");
 }
 
 // --- storage ------------------------------------------------------------------------------------------------------
@@ -502,11 +513,32 @@ export function visible(all = false): Entry[] {
   return all ? list : list.filter((e) => !isDismissed(e));
 }
 
-function listing(refreshing: boolean, all = false): string {
+/** The popup's rows: `key<TAB>row`, one per entry. */
+function rowLines(shown: Entry[]): string[] {
   const refs = liveRefs();
-  const shown = visible(all);
-  const rows = shown.map((e) => `${e.key}\t${row(e, sessionFor({ repo: e.repo, number: e.number, branch: e.row?.pr.branch ?? "\0" }, refs))}`);
-  return [statusLine(refreshing, entries().length - visible().length, all), ...rows].join("\n");
+  return shown.map((e) => `${e.key}\t${row(e, sessionFor({ repo: e.repo, number: e.number, branch: e.row?.pr.branch ?? "\0" }, refs))}`);
+}
+
+function listing(refreshing: boolean, all = false): string {
+  return [statusLine(refreshing, entries().length - visible().length, all), ...rowLines(visible(all))].join("\n");
+}
+
+/**
+ * The entries the board shows for a typed query, matched the way the popup matches them (fzf on the row text), so a
+ * key acting on "what is on screen" acts on exactly those rows. Dismissed ones are included: they match nothing that
+ * acts on them anyway.
+ */
+export function shownFor(query: string): Entry[] {
+  const list = visible(true);
+  if (!query.trim()) return list;
+  // `--nth`, not the popup's `--with-nth`: it matches the same field, but `--filter` then prints whole lines, keys included.
+  const p = Bun.spawnSync(["fzf", `--filter=${query}`, "--ansi", "--no-sort", "--delimiter=\t", "--nth=2"], {
+    stdin: new TextEncoder().encode(`${rowLines(list).join("\n")}\n`),
+    stdout: "pipe",
+    stderr: "ignore",
+  });
+  const keys = new Set(p.stdout.toString().split("\n").map((l) => l.split("\t")[0]).filter(Boolean));
+  return list.filter((e) => keys.has(e.key));
 }
 
 // --- command ------------------------------------------------------------------------------------------------------
@@ -521,7 +553,8 @@ function popup() {
   const b = bin();
   return listPopup({
     prompt: "reviews",
-    header: "enter act on it (jump / GitHub when there is nothing to act on) · ctrl-t auto-review · ctrl-l log · ctrl-e review session\nctrl-o GitHub · ctrl-a show approved · ctrl-r refresh · esc close",
+    header:
+      "enter act on it (jump / GitHub when there is nothing to act on) · ctrl-y approve it silently · alt-y approve every ready one shown\nctrl-t auto-review · ctrl-l log · ctrl-e review session · ctrl-o GitHub · ctrl-a show approved · ctrl-r refresh · esc close",
     initial: listing(Date.now() - fetchedAt() >= FRESH_MS),
     preview: `${b} reviews preview`,
     enter: `${b} reviews enter`,
@@ -530,6 +563,8 @@ function popup() {
     reloadForce: `${b} reviews list --fzf --force`,
     binds: [
       `ctrl-e:become(${b} reviews review {1})`,
+      `ctrl-y:become(${b} reviews approve {1})`,
+      `alt-y:become(${b} reviews approve-all {q})`,
       `ctrl-a:reload-sync(${b} reviews list --fzf --cached --all)`,
       `ctrl-t:execute-silent(${b} reviews auto toggle)+reload-sync(${b} reviews list --fzf --cached)`,
       `ctrl-l:execute(${b} reviews log {1})`,
@@ -559,6 +594,7 @@ function jumpOrStart(e: Entry, start: boolean) {
 }
 
 const USAGE = `usage: carriot reviews [list [--fzf|--json|--cached|--force|--all] | refresh | preview <key> | go <key> | review <key> | open <key>
+                      | approve <key> | approve-all [QUERY]
                       | note <owner/repo#N | PR link> [--state proposed|posted|skipped] [--verdict approve|request-changes|comment|reapprove|skip]
                              [--summary TEXT] [--blocker TEXT]... [--reason TEXT] [--head SHA] [--title TEXT] [--author LOGIN]]`;
 
@@ -685,6 +721,18 @@ export async function reviews(args: string[]) {
       }
       if (status === "reviewing") return popup();
       return jumpOrStart(e, false);
+    }
+    case "approve": {
+      // The highlighted PR, skipping the chooser: still shown in full and confirmed with y before anything is posted.
+      const e = lookup(rest[0]);
+      if (e && resolution(e).status === "confirm") await approveSilently([e]);
+      else await nothingToApprove(e ? `${refOf(e)} has no finished review waiting for you (${resolution(e).label}).` : "No PR highlighted.");
+      return popup();
+    }
+    case "approve-all": {
+      // Every row the popup shows for its query whose review proposes approving, in one confirmation.
+      await approveSilently(shownFor(rest[0] ?? "").filter(readyToApprove));
+      return popup();
     }
     case "list": {
       if (!rest.includes("--cached")) {

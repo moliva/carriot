@@ -1250,6 +1250,22 @@ describe("review board", () => {
     expect(resolution(await entry({ headRefOid: "bbb" }, [review({ state: "CHANGES_REQUESTED" })])).label).toBe("author pushed");
   });
 
+  test("only a finished review that proposes approving without blockers is ready to approve in bulk", async () => {
+    const { readyToApprove } = await mod();
+    const proposal = (over: Record<string, unknown>) => ({ state: "proposed", verdict: "approve", auto: true, head: "aaa", at: Date.now(), ...over });
+    expect(readyToApprove(await entry({}, [], proposal({})))).toBe(true);
+    expect(readyToApprove(await entry({}, [], proposal({ nits: 2, inline: [{ path: "a", line: 1, kind: "nitpick", body: "n" }] })))).toBe(true);
+    expect(readyToApprove(await entry({}, [], proposal({ verdict: "reapprove" })))).toBe(true);
+    expect(readyToApprove(await entry({}, [], proposal({ verdict: "request-changes" })))).toBe(false);
+    expect(readyToApprove(await entry({}, [], proposal({ verdict: "comment" })))).toBe(false);
+    expect(readyToApprove(await entry({}, [], proposal({ blockers: ["unbounded query"] })))).toBe(false);
+    expect(readyToApprove(await entry({}, [], proposal({ inline: [{ path: "a", line: 1, kind: "blocker", body: "b" }] })))).toBe(false);
+    // The head moved since the review, you already approved, or it was dismissed: nothing waits for you.
+    expect(readyToApprove(await entry({ headRefOid: "bbb" }, [], proposal({})))).toBe(false);
+    expect(readyToApprove(await entry({}, [review({ state: "APPROVED", submittedAt: new Date(Date.now() + 60_000).toISOString() })], proposal({})))).toBe(false);
+    expect(readyToApprove(await entry({}, [], proposal({ state: "skipped" })))).toBe(false);
+  });
+
   test("a note updates what it is given and keeps the rest", async () => {
     const { mergeNote } = await mod();
     const first = mergeNote({}, { verdict: "request-changes", summary: " Does x. ", blocker: ["a", "b"], author: "@alice" }, 1);
@@ -1295,6 +1311,19 @@ describe("review board dismissal", () => {
     expect(isDismissed(await entry({ state: "MERGED" }, [review("CHANGES_REQUESTED")]))).toBe(false);
     expect(isDismissed(await entry({}, [], { state: "proposed", verdict: "approve", at: Date.now() }))).toBe(false);
     expect(isDismissed(await entry({}, [], { state: "posted", verdict: "approve", at: 1 }))).toBe(true);
+  });
+
+  test("the rows on screen for a query are the ones fzf matches", async () => {
+    const { shownFor, keyOf } = await mod();
+    db.putReviewNote("acme/api#11", JSON.stringify({ state: "proposed", verdict: "approve", title: "feat: alpha thing", author: "carol", at: Date.now() }));
+    db.putReviewNote("acme/api#12", JSON.stringify({ state: "proposed", verdict: "approve", title: "fix: beta thing", author: "dave", at: Date.now() }));
+    const keys = (q: string) => shownFor(q).map((e) => keyOf(e.repo, e.number)).filter((k) => k === "acme/api#11" || k === "acme/api#12");
+    expect(keys("").sort()).toEqual(["acme/api#11", "acme/api#12"]);
+    if (Bun.which("fzf")) {
+      expect(keys("alpha")).toEqual(["acme/api#11"]);
+      expect(keys("'beta dave")).toEqual(["acme/api#12"]);
+      expect(keys("nomatchatall")).toEqual([]);
+    }
   });
 
   test("the board hides dismissed PRs unless asked for them", async () => {
