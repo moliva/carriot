@@ -640,6 +640,18 @@ async function main() {
           return notify("usage: carriot alfred sessions [query] | go <arg> | act <text> | install [--no-open]", true);
       }
     }
+    case "service": {
+      // The Services menu item: right-click selected text, Services, Carriot: Act on Selection (runs `alfred act`).
+      if (rest[0] !== "install") return notify("usage: carriot service install", true);
+      const src = join(import.meta.dir, "../services/Carriot.workflow");
+      const dst = join(process.env.HOME ?? "", "Library/Services/Carriot.workflow");
+      mkdirSync(dirname(dst), { recursive: true });
+      rmSync(dst, { recursive: true, force: true });
+      const cp = Bun.spawnSync(["cp", "-R", src, dst], { stderr: "pipe" });
+      if (cp.exitCode !== 0) return notify(`could not copy the service: ${cp.stderr.toString().trim()}`, true);
+      Bun.spawnSync(["/System/Library/CoreServices/pbs", "-update"]);
+      return console.log(`installed ${dst}; turn it on in System Settings → Keyboard → Keyboard Shortcuts → Services → Text ("Carriot: Act on Selection")`);
+    }
     case "writeup": {
       const { writeup } = await import("./scout");
       const i = rest.indexOf("--hours");
