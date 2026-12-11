@@ -777,6 +777,17 @@ describe("alfred workflow", () => {
     expect(alfred.actionFor("   ", running)).toBeNull();
   });
 
+  test("links pasted without https:// (as Slack shows them) act the same, and lookalike hosts still do not", () => {
+    expect(alfred.actionFor("github.com/acme/api/pull/9", [])).toBe("review:https://github.com/acme/api/pull/9");
+    expect(alfred.actionFor("linear.app/acme/issue/abc-12/some-slug", [])).toBe("new:ABC-12");
+    expect(alfred.actionFor("app.datadoghq.com/monitors/42?group=a", [])).toBe("alert:https://app.datadoghq.com/monitors/42?group=a");
+    expect(alfred.parseAlert("app.datadoghq.com/monitors/42")?.url).toBe("https://app.datadoghq.com/monitors/42");
+    expect(alfred.parsePr("https://evil.com/github.com/acme/api/pull/9")).toBeNull();
+    expect(alfred.parsePr("notgithub.com/acme/api/pull/9")).toBeNull();
+    expect(alfred.parseAlert("evildatadoghq.com/monitors/42")).toBeNull();
+    expect(alfred.parseAlert("https://evil.com/app.datadoghq.com/monitors/42")).toBeNull();
+  });
+
   test("a ticket is read from a Linear link or a bare id, nothing else", () => {
     expect(alfred.parseTicket("https://linear.app/acme/issue/abc-12/some-slug")).toEqual({ id: "ABC-12", url: "https://linear.app/acme/issue/ABC-12" });
     expect(alfred.parseTicket("  abc-12 \n")).toEqual({ id: "ABC-12", url: null });

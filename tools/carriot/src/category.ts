@@ -18,7 +18,7 @@ export function parseCategory(text: string | null | undefined): Category | null 
  * A Datadog monitor link, the way alert notifications link it: `/monitors/<id>` or `/monitors#<id>` on a Datadog
  * site. The host must end in a Datadog domain, so lookalikes (`evildatadoghq.com`, `datadoghq.com.evil.com`) miss.
  */
-export const DATADOG_MONITOR = /https:\/\/(?:[\w-]+\.)*(?:datadoghq\.(?:com|eu)|ddog-gov\.com)\/monitors(?:\/|#)(\d+)[^\s<>|)"']*/;
+export const DATADOG_MONITOR = /(?<![\w./-])(?:https:\/\/)?(?:[\w-]+\.)*(?:datadoghq\.(?:com|eu)|ddog-gov\.com)\/monitors(?:\/|#)(\d+)[^\s<>|)"']*/;
 
 /**
  * The category a session's first prompt gives away, for sessions nobody tagged when starting them: a PR review or

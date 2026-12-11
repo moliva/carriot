@@ -50,10 +50,13 @@ export interface PrRef {
   ref: string;
 }
 
-/** A GitHub PR from a pull request link (anywhere in the text) or from text that is just `repo#123` or `owner/repo#123`. */
+/**
+ * A GitHub PR from a pull request link (anywhere in the text, with or without https://: Slack shows links without it) or
+ * from text that is just `repo#123` or `owner/repo#123`.
+ */
 export function parsePr(text: string): PrRef | null {
-  const link = text.match(/https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)/);
-  if (link) return { owner: link[1], repo: link[2], number: Number(link[3]), ref: link[0] };
+  const link = text.match(/(?<![\w./-])(?:https:\/\/)?github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)/);
+  if (link) return { owner: link[1], repo: link[2], number: Number(link[3]), ref: `https://${link[0].replace(/^https:\/\//, "")}` };
   const short = text.trim().match(/^(?:([\w.-]+)\/)?([\w.-]+)#(\d+)$/);
   return short ? { owner: short[1] ?? null, repo: short[2], number: Number(short[3]), ref: text.trim() } : null;
 }
@@ -68,7 +71,7 @@ export interface AlertRef {
 /** A Datadog monitor from a link to it (anywhere in the text), the way alert notifications link it. */
 export function parseAlert(text: string): AlertRef | null {
   const m = text.match(DATADOG_MONITOR);
-  return m ? { id: m[1], url: m[0].replace(/[.,;:!?]+$/, "") } : null;
+  return m ? { id: m[1], url: `https://${m[0].replace(/[.,;:!?]+$/, "").replace(/^https:\/\//, "")}` } : null;
 }
 
 /** The first message of a session that looks into an alert. */

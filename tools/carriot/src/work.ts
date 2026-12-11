@@ -21,7 +21,7 @@ export interface LinearLink {
 export function linearLinks(texts: (string | null | undefined)[]): LinearLink[] {
   const seen = new Map<string, LinearLink>();
   for (const text of texts)
-    for (const m of (text ?? "").matchAll(/https:\/\/linear\.app\/([\w-]+)\/issue\/([A-Za-z][A-Za-z0-9]*-\d+)/g)) {
+    for (const m of (text ?? "").matchAll(/(?<![\w./-])(?:https:\/\/)?linear\.app\/([\w-]+)\/issue\/([A-Za-z][A-Za-z0-9]*-\d+)/g)) {
       const id = m[2].toUpperCase();
       if (!seen.has(id)) seen.set(id, { id, url: `https://linear.app/${m[1]}/issue/${id}`, workspace: m[1] });
     }
