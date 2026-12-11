@@ -764,6 +764,19 @@ describe("alfred workflow", () => {
     expect(alfred.search(entries, "review").map((e) => e.s.id)).toEqual(["id-1"]);
   });
 
+  test("acting on selected text jumps to the session already on it, else starts what it asks for, else runs it as a prompt", () => {
+    const running = [entry()];
+    expect(alfred.actionFor("  abc-12 \n", running)).toBe("session:id-1");
+    expect(alfred.actionFor("abc-12", [])).toBe("new:ABC-12");
+    expect(alfred.actionFor("see https://linear.app/acme/issue/abc-12/x please", [])).toBe("new:ABC-12");
+    expect(alfred.actionFor("https://github.com/acme/api/pull/321", running)).toBe("session:id-1");
+    expect(alfred.actionFor("https://github.com/acme/api/pull/321", [])).toBe("review:https://github.com/acme/api/pull/321");
+    expect(alfred.actionFor("api#321", [])).toBe("review:api#321");
+    expect(alfred.actionFor("https://app.datadoghq.com/monitors/42?group=a", [])).toBe("alert:https://app.datadoghq.com/monitors/42?group=a");
+    expect(alfred.actionFor("  why does the drift monitor fire \n", running)).toBe("prompt:why does the drift monitor fire");
+    expect(alfred.actionFor("   ", running)).toBeNull();
+  });
+
   test("a ticket is read from a Linear link or a bare id, nothing else", () => {
     expect(alfred.parseTicket("https://linear.app/acme/issue/abc-12/some-slug")).toEqual({ id: "ABC-12", url: "https://linear.app/acme/issue/ABC-12" });
     expect(alfred.parseTicket("  abc-12 \n")).toEqual({ id: "ABC-12", url: null });

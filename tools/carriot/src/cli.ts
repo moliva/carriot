@@ -42,7 +42,8 @@ ${c.bold}STANDING SESSIONS${c.reset}  work you keep open all the time, in a tmux
 
 ${c.bold}ALFRED${c.reset}  carriot alfred install, then cs: jump to a session (⌘ PR, ⌥ ticket, ⌃ dashboard), open reins, or paste a
   ticket (ABC-12 / Linear link) to start a session on it, a PR (repo#123 / link) to start a /review-pr session, a Datadog
-  monitor link to start an alert investigation, or any other text to start a session whose first prompt it is
+  monitor link to start an alert investigation, or any other text to start a session whose first prompt it is.
+  carriot alfred act <text> does the first matching one for selected text (a Universal Action in Alfred works in any app)
 
 ${c.bold}NOTIFICATIONS${c.reset}  when a session starts needing you and you are not looking at it; click jumps there
   CARRIOT_NOTIFY=blocked skips "your turn", =off silences them
@@ -622,13 +623,21 @@ async function main() {
           if (message) console.log(message);
           return;
         }
+        case "act": {
+          // What a selection of text does from anywhere (Alfred Universal Action): the same rules as the cs list's first row.
+          const arg = a.actionFor(args.join(" "), a.loadEntries());
+          if (!arg) return notify("no text selected", true);
+          const message = a.go(arg, CARRIOT_ROOT, self());
+          if (message) console.log(message);
+          return;
+        }
         case "install": {
           const path = a.buildWorkflow();
           if (!args.includes("--no-open")) Bun.spawnSync(["open", path]);
           return console.log(`built ${path}; Alfred offers to import it (cs lists sessions and starts one on a ticket)`);
         }
         default:
-          return notify("usage: carriot alfred sessions [query] | go <arg> | install [--no-open]", true);
+          return notify("usage: carriot alfred sessions [query] | go <arg> | act <text> | install [--no-open]", true);
       }
     }
     case "writeup": {

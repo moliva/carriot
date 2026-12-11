@@ -346,6 +346,27 @@ export function go(arg: string, hub: string, bin = "carriot"): string {
   }
 }
 
+/**
+ * What acting on a piece of text (a selection, from an Alfred Universal Action) does: the session already on its ticket,
+ * PR or monitor when there is one, else the new session the text asks for, else a session that runs the text as its
+ * first prompt. The same rules the `cs` list follows, so the first row there is what this does. Null for no text.
+ */
+export function actionFor(text: string, entries: Entry[]): string | null {
+  const selection = text.trim();
+  if (!selection) return null;
+  const t = parseTicket(selection);
+  const p = t ? null : parsePr(selection);
+  const a = t || p ? null : parseAlert(selection);
+  if (t || p || a) {
+    const running = sessionItems(entries, selection).find((i) => i.arg?.startsWith("session:"));
+    if (running?.arg) return running.arg;
+  }
+  if (t) return `new:${t.id}`;
+  if (p) return `review:${p.ref}`;
+  if (a) return `alert:${a.url}`;
+  return `prompt:${selection}`;
+}
+
 /** Zips the workflow into the state directory (next to the database); opening it makes Alfred offer to import it. */
 export function buildWorkflow(): string {
   const out = join(dirname(db.DB_PATH), "Carriot.alfredworkflow");

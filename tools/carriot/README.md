@@ -62,6 +62,8 @@ One Alfred keyword, **`cs`**, to find a session and jump to it, open reins, or s
 
 **Install:** `carriot alfred install` builds `Carriot.alfredworkflow` into `~/.local/state/carriot/` and opens it; Alfred asks whether to import it (it needs Alfred's Powerpack). Remove an older copy first so the old keyword doesn't linger. It expects carriot at `~/carriot` (`~/carriot/bin/carriot`). Everything the workflow does lives in `src/alfred.ts`, so changes to the list or its actions take effect as soon as they are on the checked-out branch; only a changed `alfred/info.plist` needs a re-import.
 
+**Act on selected text (Universal Action).** Works in any app, Slack desktop included: select the text (a ticket link, a PR link, a monitor link or any sentence), press Alfred's Universal Actions hotkey (set it in Alfred Preferences → Features → Universal Actions) and pick **Carriot: act on selection**. It does what the first row of `cs` would for that text: jumps to the session already on the ticket, PR or monitor, otherwise starts the session the text asks for, otherwise starts a session whose first prompt is the text. The same from a shell: `carriot alfred act "<text>"`.
+
 **What `cs` shows:**
 
 | You type | The list |

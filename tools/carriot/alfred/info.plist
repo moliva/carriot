@@ -34,6 +34,32 @@
 				<false/>
 			</dict>
 		</array>
+		<key>6C1F0A52-3B7E-4D55-9A10-2E4B8C7D1A05</key>
+		<array>
+			<dict>
+				<key>destinationuid</key>
+				<string>6C1F0A52-3B7E-4D55-9A10-2E4B8C7D1A06</string>
+				<key>modifiers</key>
+				<integer>0</integer>
+				<key>modifiersubtext</key>
+				<string></string>
+				<key>vitoclose</key>
+				<false/>
+			</dict>
+		</array>
+		<key>6C1F0A52-3B7E-4D55-9A10-2E4B8C7D1A06</key>
+		<array>
+			<dict>
+				<key>destinationuid</key>
+				<string>6C1F0A52-3B7E-4D55-9A10-2E4B8C7D1A04</string>
+				<key>modifiers</key>
+				<integer>0</integer>
+				<key>modifiersubtext</key>
+				<string></string>
+				<key>vitoclose</key>
+				<false/>
+			</dict>
+		</array>
 	</dict>
 	<key>createdby</key>
 	<string>carriot</string>
@@ -138,9 +164,57 @@
 			<key>version</key>
 			<integer>1</integer>
 		</dict>
+		<dict>
+			<key>config</key>
+			<dict>
+				<key>acceptsfiles</key>
+				<false/>
+				<key>acceptsmulti</key>
+				<false/>
+				<key>acceptsurls</key>
+				<true/>
+				<key>acceptstext</key>
+				<true/>
+				<key>filetypes</key>
+				<array/>
+				<key>name</key>
+				<string>Carriot: act on selection</string>
+			</dict>
+			<key>type</key>
+			<string>alfred.workflow.trigger.action</string>
+			<key>uid</key>
+			<string>6C1F0A52-3B7E-4D55-9A10-2E4B8C7D1A05</string>
+			<key>version</key>
+			<integer>1</integer>
+		</dict>
+		<dict>
+			<key>config</key>
+			<dict>
+				<key>concurrently</key>
+				<false/>
+				<key>escaping</key>
+				<integer>102</integer>
+				<key>script</key>
+				<string>"$HOME/carriot/bin/carriot" alfred act "$1"</string>
+				<key>scriptargtype</key>
+				<integer>1</integer>
+				<key>scriptfile</key>
+				<string></string>
+				<key>type</key>
+				<integer>0</integer>
+			</dict>
+			<key>type</key>
+			<string>alfred.workflow.action.script</string>
+			<key>uid</key>
+			<string>6C1F0A52-3B7E-4D55-9A10-2E4B8C7D1A06</string>
+			<key>version</key>
+			<integer>2</integer>
+		</dict>
 	</array>
 	<key>readme</key>
 	<string>cs [query]: list carriot sessions (running first, then ended in the last week). Search by name, ticket id or title, PR number, repo or branch. Enter jumps to the session (resumes it if it ended); ⌘ opens its PR, ⌥ its Linear ticket, ⌃ the dashboard.
+
+Carriot: act on selection (a Universal Action): select text anywhere, Slack included, press the Universal Action hotkey and pick it. It jumps to the session already on a ticket, PR or Datadog monitor in the text, otherwise starts the session the text asks for (a ticket, a PR review, a monitor investigation), otherwise starts a session whose first prompt is the text.
 
 Type a Linear ticket id (ABC-123) or paste a Linear link and the last row starts a new session on it. A session already running for that ticket is listed first.
 
@@ -169,6 +243,20 @@ Needs ~/carriot/bin/carriot. Rebuild with: carriot alfred install</string>
 			<integer>540</integer>
 			<key>ypos</key>
 			<integer>100</integer>
+		</dict>
+		<key>6C1F0A52-3B7E-4D55-9A10-2E4B8C7D1A05</key>
+		<dict>
+			<key>xpos</key>
+			<integer>50</integer>
+			<key>ypos</key>
+			<integer>200</integer>
+		</dict>
+		<key>6C1F0A52-3B7E-4D55-9A10-2E4B8C7D1A06</key>
+		<dict>
+			<key>xpos</key>
+			<integer>320</integer>
+			<key>ypos</key>
+			<integer>200</integer>
 		</dict>
 	</dict>
 	<key>version</key>
